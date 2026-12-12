@@ -153,7 +153,7 @@ function buildRowFromInsight_(item, campaignSettings, acc) {
     parseInt(item.reach) || 0,             // 12 Reach
     results,                               // 13 Results (NOW optimization-goal-aware)
     blockedContacts,                       // 14 Blocked messaging contacts
-    parseFloat(item.spend) || 0,           // 15 Amount spent
+    Math.round((parseFloat(item.spend) || 0) * 100) / 100, // 15 Amount spent
     videoPlays,                            // 16 Video plays
     postEngagements,                       // 17 Post engagements
     ctrAll,                                // 18 CTR (all)
@@ -166,7 +166,7 @@ function buildRowFromInsight_(item, campaignSettings, acc) {
     video100,                              // 25 Video plays at 100%
     costPerMessage,                        // 26 Cost per messaging conversation started
     roasValue,                             // 27 Purchase ROAS
-    conversionValue,                       // 28 Purchases conversion value
+    Math.round(conversionValue * 100) / 100, // 28 Purchases conversion value
     purchases,                             // 29 Purchases (STILL purchases-only, on purpose)
     item.conversion_rate_ranking || '',    // 30 Conversion rate ranking
     hookRate,                              // 31 Hook rate
@@ -892,7 +892,15 @@ function dayKey_(v) {
   if (v instanceof Date) return Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd');
   var s = String(v == null ? '' : v).trim();
   var m = s.match(/^(\d{4}-\d{2}-\d{2})/);
-  return m ? m[1] : s;
+  if (m) return m[1];
+  var dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (dmy) {
+    var p1 = parseInt(dmy[1], 10);
+    var p2 = parseInt(dmy[2], 10);
+    if (p2 > 12) return dmy[3] + '-' + ('0' + p1).slice(-2) + '-' + ('0' + p2).slice(-2);
+    return dmy[3] + '-' + ('0' + p2).slice(-2) + '-' + ('0' + p1).slice(-2);
+  }
+  return s;
 }
 
 function removeRowsInDateRange_(sheet, sinceStr, untilStr, accountIdSet) {
@@ -917,6 +925,7 @@ function removeRowsInDateRange_(sheet, sinceStr, untilStr, accountIdSet) {
     return !(ts >= sinceTs && ts <= untilTs);
   });
   var removed = values.length - kept.length;
+  if (removed === 0) return;
   sheet.getRange(2, 1, lastRow - 1, lastCol).clearContent();
   if (kept.length) sheet.getRange(2, 1, kept.length, kept[0].length).setValues(kept);
   Logger.log('removeRowsInDateRange_: cleared ' + removed + ' existing rows in ' + sinceStr + '..' + untilStr +

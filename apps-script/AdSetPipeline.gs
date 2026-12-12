@@ -683,6 +683,7 @@ function removeAdSetRowsInRange_(sheet, sinceStr, untilStr, accountIdSet) {
     if (isNaN(ts)) return true;
     return !(ts >= s && ts <= u);
   });
+  if (vals.length === kept.length) return;
   sheet.getRange(2, 1, last - 1, lastCol).clearContent();
   if (kept.length) sheet.getRange(2, 1, kept.length, kept[0].length).setValues(kept);
 }
@@ -740,47 +741,51 @@ function backfillRemainingAdSetData() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 var ADSET_STATUS_SHEET_ = 'adset_status';
-var ADSET_STATUS_HEADERS_ = ['Ad set name', 'Campaign name', 'Learning phase status', 'Audience type', 'Last updated'];
+var ADSET_STATUS_HEADERS_ = ['Ad set name', 'Campaign name', 'Learning phase status', 'Audience type', 'Last updated', 'Effective Status'];
 
 function importAdSetStatus() {
   var sheet = getOrCreateAdSetPlainSheet_(ADSET_STATUS_SHEET_);
+  ensureColumns_(sheet, ADSET_STATUS_HEADERS_.length);
   var first = sheet.getRange(1, 1, 1, ADSET_STATUS_HEADERS_.length).getValues()[0];
-  if (first.every(function (c) { return String(c).trim() === ''; })) {
+  if (first.every(function (c) { return String(c).trim() === ''; }) || String(first[ADSET_STATUS_HEADERS_.length - 1] || '').trim() !== 'Effective Status') {
     sheet.getRange(1, 1, 1, ADSET_STATUS_HEADERS_.length).setValues([ADSET_STATUS_HEADERS_]);
   }
 
-  var base = 'https://graph.facebook.com/v18.0/' + ACCOUNT_ID + '/adsets';
-  var params = {
-    fields: 'name,campaign{name},effective_status,learning_stage_info,targeting{custom_audiences,flexible_spec}',
-    limit: 200,
-    // Only currently-active-ish ad sets matter for "current status" — but include
-    // paused ones too, since you may still want to see where they landed.
-    'effective_status': JSON.stringify(['ACTIVE', 'PAUSED', 'CAMPAIGN_PAUSED', 'ADSET_PAUSED', 'IN_PROCESS', 'WITH_ISSUES'])
-  };
-  var qs = Object.keys(params).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(String(params[k])); }).join('&');
-  var next = base + '?' + qs, guard = 0;
+  var accounts = (typeof AD_ACCOUNTS !== 'undefined' && AD_ACCOUNTS.length) ? AD_ACCOUNTS : [{ id: ACCOUNT_ID, name: 'Default' }];
   var now = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
   var rows = [];
 
-  do {
-    var data = fetchWithRetry_(next);
-    if (!data || data.error) {
-      if (data && data.error) Logger.log('importAdSetStatus error: ' + JSON.stringify(data.error));
-      break;
-    }
-    (data.data || []).forEach(function (a) {
-      rows.push([
-        a.name || '',
-        (a.campaign && a.campaign.name) || '',
-        mapLearningStatus_(a.learning_stage_info),
-        classifyAudienceType_(a.targeting),
-        now
-      ]);
-    });
-    next = (data.paging && data.paging.next) ? data.paging.next : null;
-    if (next) Utilities.sleep(400);
-    guard++;
-  } while (next && guard < 100);
+  accounts.forEach(function (acc) {
+    var base = 'https://graph.facebook.com/v18.0/' + acc.id + '/adsets';
+    var params = {
+      fields: 'name,campaign{name},effective_status,learning_stage_info,targeting{custom_audiences,flexible_spec}',
+      limit: 200,
+      'effective_status': JSON.stringify(['ACTIVE', 'PAUSED', 'CAMPAIGN_PAUSED', 'ADSET_PAUSED', 'IN_PROCESS', 'WITH_ISSUES'])
+    };
+    var qs = Object.keys(params).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(String(params[k])); }).join('&');
+    var next = base + '?' + qs, guard = 0;
+
+    do {
+      var data = fetchWithRetry_(next);
+      if (!data || data.error) {
+        if (data && data.error) Logger.log('importAdSetStatus (' + acc.id + ') error: ' + JSON.stringify(data.error));
+        break;
+      }
+      (data.data || []).forEach(function (a) {
+        rows.push([
+          a.name || '',
+          (a.campaign && a.campaign.name) || '',
+          mapLearningStatus_(a.learning_stage_info),
+          classifyAudienceType_(a.targeting),
+          now,
+          a.effective_status || ''
+        ]);
+      });
+      next = (data.paging && data.paging.next) ? data.paging.next : null;
+      if (next) Utilities.sleep(300);
+      guard++;
+    } while (next && guard < 100);
+  });
 
   // Full overwrite — this is a CURRENT snapshot, not a log. Old rows for ad sets that
   // no longer come back (deleted/fully archived) are intentionally dropped.
@@ -790,7 +795,7 @@ function importAdSetStatus() {
     ensureColumns_(sheet, ADSET_STATUS_HEADERS_.length);
     sheet.getRange(2, 1, rows.length, rows[0].length).setValues(rows);
   }
-  Logger.log('importAdSetStatus: snapshotted ' + rows.length + ' ad sets at ' + now);
+  Logger.log('importAdSetStatus: snapshotted ' + rows.length + ' ad sets across ' + accounts.length + ' accounts at ' + now);
 }
 
 function mapLearningStatus_(info) {
@@ -1461,6 +1466,7 @@ function removeAdSetBreakdownRowsInRange_(sheet, sinceStr, untilStr) {
     if (isNaN(ts)) return true;
     return !(ts >= s && ts <= u);
   });
+  if (vals.length === kept.length) return;
   sheet.getRange(2, 1, last - 1, lastCol).clearContent();
   if (kept.length) sheet.getRange(2, 1, kept.length, kept[0].length).setValues(kept);
 }

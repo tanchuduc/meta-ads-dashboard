@@ -1109,7 +1109,14 @@ function adminRunSyncNow(sessionToken) {
   }
   try {
     if (typeof syncDataCore === 'function') {
-      syncDataCore();
+      var syncRes = syncDataCore();
+      if (syncRes && syncRes.adQueued) {
+        return {
+          ok: true,
+          adQueued: true,
+          message: 'Đã đồng bộ Campaign & AdSet. Tầng Ad đang tự động hoàn tất nốt các tài khoản còn lại trong nền (Async Trigger) — vui lòng bấm Làm mới sau 1-2 phút!'
+        };
+      }
       return { ok: true, message: 'Đã hoàn tất đồng bộ cốt lõi (Campaign, AdSet, Ad) từ Meta Ads về Google Sheets!' };
     }
     if (typeof importDataFromJSON === 'function') {
@@ -1200,6 +1207,21 @@ function adminCancelBackfill(sessionToken) {
   }
   cancelAsyncBackfillJob();
   return { ok: true, message: 'Đã hủy job Backfill và dọn sạch toàn bộ trigger nối ca.' };
+}
+
+/**
+ * Super Admin API: Chạy tiếp 1 ca Backfill (tối đa ~45s) ngay lập tức
+ */
+function adminContinueBackfillNow(sessionToken) {
+  var auth = requireSuperAdmin_(sessionToken);
+  if (!auth.ok) {
+    return { ok: false, authError: !!auth.authError, forbidden: !!auth.forbidden, error: auth.error };
+  }
+  if (typeof continueAsyncBackfillJob !== 'function') {
+    return { ok: false, error: 'Hàm continueAsyncBackfillJob chưa sẵn sàng.' };
+  }
+  var res = continueAsyncBackfillJob(45000);
+  return { ok: true, result: res };
 }
 
 

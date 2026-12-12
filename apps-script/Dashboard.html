@@ -240,6 +240,7 @@ select:focus-visible {
   display: flex;
   align-items: center;
   gap: 14px;
+  order: 1;
 }
 
 .tb-logo-mark {
@@ -283,12 +284,46 @@ select:focus-visible {
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
+  order: 3;
+  flex-basis: 100%;
+  width: 100%;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--slate-200, #E2E8F0);
+}
+
+.global-active-spend-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: var(--radius-sm, 8px);
+  background: #ffffff;
+  border: 1px solid var(--slate-200, #E2E8F0);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--slate-700, #334155);
+  cursor: pointer;
+  user-select: none;
+  margin-top: 18px;
+  transition: var(--transition);
+}
+.global-active-spend-toggle:hover {
+  border-color: var(--meta-blue);
+  color: var(--meta-blue);
+}
+.global-active-spend-toggle input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--meta-blue);
+  cursor: pointer;
 }
 
 .header-right {
   display: flex;
   align-items: center;
   gap: 10px;
+  order: 2;
 }
 
 .meta-chip {
@@ -4911,6 +4946,23 @@ thead th.col-campaignName {
       </div>
     </div>
     <span id="datePickerBtn" style="display:none"></span>
+
+    <!-- HEADER GLOBAL OBJECTIVE FILTER -->
+    <div class="custom-dropdown-wrap" id="headerObjectiveWrap" style="min-width:170px">
+      <label class="dropdown-label" for="globalObjectiveSelect"><i class="fas fa-bullseye" aria-hidden="true"></i> Mục tiêu</label>
+      <select id="globalObjectiveSelect" class="dropdown-trigger-btn" style="padding:7px 12px;font-weight:600;min-width:165px;cursor:pointer" onchange="onGlobalObjectiveChange(this.value)" aria-label="Lọc theo mục tiêu chiến dịch">
+        <option value="">Tất cả mục tiêu</option>
+      </select>
+    </div>
+
+    <!-- HEADER GLOBAL CAMPAIGN PICKER -->
+    <div class="custom-dropdown-wrap filter-picker-wrap" id="globalCampPickerWrap" style="min-width:210px;max-width:300px"></div>
+
+    <!-- HEADER GLOBAL ACTIVE SPEND TOGGLE -->
+    <label class="global-active-spend-toggle" title="Chỉ hiển thị chiến dịch / nhóm QC / mẫu QC có chi tiêu &gt; 0 đ trong kỳ">
+      <input type="checkbox" id="globalActiveSpendOnly" checked onchange="onGlobalActiveSpendChange(this.checked)">
+      <span>Chỉ hiện &gt; 0 ₫</span>
+    </label>
   </div>
 
   <div class="header-right">
@@ -4978,9 +5030,8 @@ thead th.col-campaignName {
 <!-- 4. NAVIGATION TABS -->
 <nav class="tabs" aria-label="Chuyển đổi góc nhìn báo cáo">
   <button type="button" class="tab active" data-tab="overview" onclick="switchTab('overview')"><i class="fas fa-chart-pie" aria-hidden="true"></i> Tổng Quan (Overview)</button>
-  <button type="button" class="tab" data-tab="campaigns" onclick="switchTab('campaigns')"><i class="fas fa-bullhorn" aria-hidden="true"></i> Chiến Dịch &amp; Nhóm QC</button>
+  <button type="button" class="tab" data-tab="campaigns" onclick="switchTab('campaigns')"><i class="fas fa-bullhorn" aria-hidden="true"></i> Chiến Dịch &middot; Nhóm QC &middot; Mẫu QC</button>
   <button type="button" class="tab" data-tab="breakdown" onclick="switchTab('breakdown')"><i class="fas fa-sliders" aria-hidden="true"></i> Phân Tích (Breakdown)</button>
-  <button type="button" class="tab" data-tab="ads" onclick="switchTab('ads')"><i class="fas fa-rectangle-ad" aria-hidden="true"></i> Mẫu QC (Creative Lab)</button>
   <button type="button" class="tab" id="adminUsersNavTab" data-tab="admin-users" onclick="switchTab('admin-users')" style="display:none"><i class="fas fa-users-gear" aria-hidden="true"></i> Quản Trị User</button>
 </nav>
 
@@ -5089,6 +5140,7 @@ thead th.col-campaignName {
         <canvas id="distributionChart"></canvas>
         <canvas id="objectiveChart" style="display:none"></canvas>
       </div>
+      <div id="distributionZeroSpendNote" style="display:none;margin-top:8px;padding:7px 10px;border-radius:8px;background:var(--slate-50,#F8FAFC);border:1px dashed var(--slate-200,#E2E8F0);font-size:11.5px;color:var(--slate-600,#475569);line-height:1.45"></div>
     </div>
   </div>
 
@@ -5118,6 +5170,9 @@ thead th.col-campaignName {
       <button type="button" class="level-seg-btn" data-sub="adset" onclick="setCampaignsSubLevel('adset')">
         <i class="fas fa-layer-group" aria-hidden="true"></i> Nhóm QC (Ad Sets)
       </button>
+      <button type="button" class="level-seg-btn" data-sub="ad" onclick="setCampaignsSubLevel('ad')">
+        <i class="fas fa-rectangle-ad" aria-hidden="true"></i> Mẫu QC (Ads)
+      </button>
     </div>
     <div id="adsetActiveCampChip" class="context-chip" style="display:none">
       <span><i class="fas fa-filter" aria-hidden="true"></i> Chiến dịch: <strong id="adsetActiveCampName"></strong></span>
@@ -5125,6 +5180,7 @@ thead th.col-campaignName {
     </div>
   </div>
 
+  <div id="campaignsSubContent">
   <!-- Unified Filters Bar (Campaigns & Ad Sets) -->
   <div class="filters-bar" id="campaignFiltersBar">
     <div class="filters-head">
@@ -5156,9 +5212,17 @@ thead th.col-campaignName {
         <label for="filterRoasMin"><i class="fas fa-arrow-trend-up" aria-hidden="true"></i> ROAS tối thiểu</label>
         <input type="number" id="filterRoasMin" placeholder="0" step="0.1" onkeydown="if(event.key==='Enter'){event.preventDefault();applyCampaignsTabFilters();}">
       </div>
-      <div class="filter-group">
+      <div class="filter-group" style="max-width:185px">
+        <label for="campStatusFilter"><i class="fas fa-circle-dot" aria-hidden="true"></i> Trạng thái</label>
+        <select id="campStatusFilter" onchange="applyCampaignsTabFilters()">
+          <option value="">Tất cả trạng thái</option>
+          <option value="ACTIVE">Đang chạy (Active)</option>
+          <option value="PAUSED">Đang dừng (Paused)</option>
+        </select>
+      </div>
+      <div class="filter-group" style="display:none">
         <label for="filterObjective"><i class="fas fa-bullseye" aria-hidden="true"></i> Mục tiêu</label>
-        <select id="filterObjective" onchange="applyCampaignsTabFilters()"><option value="">Tất cả mục tiêu</option></select>
+        <select id="filterObjective" onchange="onGlobalObjectiveChange(this.value)"><option value="">Tất cả mục tiêu</option></select>
       </div>
       <div class="filter-actions">
         <button type="button" class="btn-apply" onclick="applyCampaignsTabFilters()"><i class="fas fa-filter" aria-hidden="true"></i> Áp dụng</button>
@@ -5167,8 +5231,12 @@ thead th.col-campaignName {
         <span class="filter-status" id="adsetFilterStatus"></span>
       </div>
     </div>
-    <div class="filters-row" id="adsetExtraFilterRow" style="display:none;margin-top:8px">
-      <label style="display:flex;align-items:center;gap:6px;font-weight:500;cursor:pointer;font-size:12.5px">
+    <div class="filters-row" style="margin-top:8px;gap:18px;flex-wrap:wrap">
+      <label style="display:none;align-items:center;gap:6px;font-weight:500;cursor:pointer;font-size:12.5px">
+        <input type="checkbox" id="campActiveSpendOnly" style="width:auto" checked onchange="savePersistedFilterState_();applyCampaignsTabFilters();">
+        Chỉ hiện chiến dịch / nhóm QC có chi tiêu (&gt; 0 đ trong kỳ)
+      </label>
+      <label id="adsetExtraFilterRow" style="display:none;align-items:center;gap:6px;font-weight:500;cursor:pointer;font-size:12.5px">
         <input type="checkbox" id="adsetActiveOnly" style="width:auto" onchange="populateAdSetCampaigns()">
         Chỉ hiện chiến dịch cha đang chi tiêu <span class="hint" id="adsetActiveOnlyHint"></span>
       </label>
@@ -5265,6 +5333,7 @@ thead th.col-campaignName {
     <div class="chart-note" style="margin-bottom:8px">Cột phân nhóm (grouped bar) giúp so sánh trực tiếp ROAS giữa các phân khúc nhân khẩu học.</div>
     <div class="chart-container" style="height:300px"><canvas id="agegenderRoasChart"></canvas></div>
   </div>
+  </div>
 </section>
 
 <!-- ===================================================================== -->
@@ -5347,8 +5416,20 @@ thead th.col-campaignName {
   <div class="filters-bar" id="adsBar">
     <div class="filters-head"><i class="fas fa-rectangle-ad" aria-hidden="true"></i> Bộ Lọc Mẫu Quảng Cáo (Creative Lab) <span class="hint">&mdash; phân tích từng creative độc lập, so sánh Hook &amp; Hold Rate</span></div>
     <div class="filters-row">
-      <div class="filter-group custom-dropdown-wrap filter-picker-wrap" id="adsCampPickerGroup" style="min-width:210px;flex:1.2"></div>
+      <div class="filter-group custom-dropdown-wrap filter-picker-wrap" id="adsCampPickerGroup" style="display:none"></div>
       <div class="filter-group custom-dropdown-wrap filter-picker-wrap" id="adsAdSetPickerGroup" style="min-width:210px;flex:1.2"></div>
+      <div class="filter-group" style="display:none">
+        <label for="adsObjective"><i class="fas fa-bullseye" aria-hidden="true"></i> Mục tiêu</label>
+        <select id="adsObjective" onchange="onGlobalObjectiveChange(this.value)"><option value="">Tất cả mục tiêu</option></select>
+      </div>
+      <div class="filter-group" style="max-width:180px">
+        <label for="adsStatusFilter"><i class="fas fa-circle-dot" aria-hidden="true"></i> Trạng thái</label>
+        <select id="adsStatusFilter" onchange="loadAdsData()">
+          <option value="">Tất cả trạng thái</option>
+          <option value="ACTIVE">Đang chạy (Active)</option>
+          <option value="PAUSED">Đang dừng (Paused)</option>
+        </select>
+      </div>
       <div class="filter-group">
         <label for="adsCreativeType"><i class="fas fa-photo-film" aria-hidden="true"></i> Định dạng Creative</label>
         <select id="adsCreativeType" onchange="loadAdsData()">
@@ -5375,8 +5456,8 @@ thead th.col-campaignName {
       </div>
     </div>
     <div class="filters-row" style="margin-top:10px">
-      <label style="display:flex;align-items:center;gap:6px;font-weight:500;cursor:pointer;font-size:13px">
-        <input type="checkbox" id="adsActiveOnly" style="width:auto" onchange="loadAdsData()"> Chỉ mẫu có chi tiêu (&gt; 0 ₫ trong kỳ)
+      <label style="display:none;align-items:center;gap:6px;font-weight:500;cursor:pointer;font-size:13px">
+        <input type="checkbox" id="adsActiveOnly" style="width:auto" checked onchange="loadAdsData()"> Chỉ mẫu có chi tiêu (&gt; 0 ₫ trong kỳ)
       </label>
       <label style="display:flex;align-items:center;gap:6px;font-weight:500;cursor:pointer;font-size:13px">
         <input type="checkbox" id="adsWinnersOnly" style="width:auto" onchange="loadAdsData()"> Chỉ mẫu chiến thắng (Winners only)
@@ -5434,6 +5515,7 @@ thead th.col-campaignName {
             <tr>
               <th style="width:56px">Media</th>
               <th>Mẫu Quảng Cáo / Nhóm QC / Chiến Dịch</th>
+              <th style="width:105px">Trạng Thái</th>
               <th style="width:95px">Định Dạng</th>
               <th class="text-right">Chi Tiêu</th>
               <th class="text-right">ROAS</th>
@@ -5482,6 +5564,7 @@ thead th.col-campaignName {
       </div>
       <div style="display:flex;align-items:center;gap:8px">
         <span id="backfillBannerTime" style="font-size:12px;color:var(--text-secondary,#64748b)">Cập nhật vài giây trước</span>
+        <button type="button" class="ghost-btn" id="btnAdminContinueBackfill" onclick="adminContinueBackfillJobNow()" style="padding:4px 8px;font-size:11px;color:#059669"><i class="fas fa-forward"></i> Chạy tiếp ngay</button>
         <button type="button" class="ghost-btn" onclick="adminCheckBackfillStatus()" style="padding:4px 8px;font-size:11px"><i class="fas fa-rotate"></i> Làm mới</button>
         <button type="button" class="ghost-btn" onclick="adminCancelBackfillJobPrompt()" style="padding:4px 8px;font-size:11px;color:#EF4444"><i class="fas fa-ban"></i> Hủy</button>
       </div>
@@ -5824,7 +5907,7 @@ var ADS = null, adsLoadTimer_ = null;
 var adsViewMode = loadLS('tb_ads_view_mode_v2', 'table'); // 'table' | 'grid'
 
 // Palette & Danh sách tài khoản (khởi tạo rỗng, chỉ nạp từ currentUser.allowedAccounts sau đăng nhập)
-var ACCOUNT_COLOR_PALETTE_ = ['#0064E0','#0866FF','#10B981','#8B5CF6','#059669','#F59E0B','#EC4899','#06B6D4','#6366F1','#EF4444','#14B8A6'];
+var ACCOUNT_COLOR_PALETTE_ = ['#2563EB','#F59E0B','#10B981','#EF4444','#8B5CF6','#EC4899','#06B6D4','#84CC16','#F97316','#14B8A6','#6366F1'];
 var DEMO_ALL_ACCOUNTS_ = [
   { id: 'act_988452388193871',  name: 'Alpha 1 GMT +7 20tr - Hoa',        shortName: 'Alpha 1 (Hoa)',    color: '#0064E0' },
   { id: 'act_3863604326993604', name: 'TKQC Alpha 2 GMT-7- Hoa',          shortName: 'Alpha 2 (Hoa)',    color: '#0866FF' },
@@ -6175,6 +6258,7 @@ var visibleAdsCards = loadLS('tb_ads_cards_v1', DEFAULT_ADS_CARDS);
 // Danh mục cột cho Smart Table (Tiếng Việt Marketing chuẩn)
 var COLUMN_DEFS = [
   { key:'campaignName',        label:'Chiến Dịch',                type:'name' },
+  { key:'status',              label:'Trạng Thái',                type:'status' },
   { key:'realCampaignName',    label:'Chiến Dịch Cha',            type:'badge' },
   { key:'accountName',         label:'Tài Khoản',                 type:'badge' },
   { key:'objective',           label:'Mục Tiêu',                  type:'badge' },
@@ -6201,9 +6285,9 @@ var COLUMN_DEFS = [
   { key:'learningPhaseStatus', label:'Giai Đoạn Máy Học',         type:'badge' },
   { key:'audienceType',        label:'Loại Tệp Khán Giả',         type:'badge' }
 ];
-var DEFAULT_COLS = ['campaignName','accountName','dailyBudget','spent','results','reach','frequency','cpm','cpc','ctrLink','purchases','purchaseValue','roas','cpa','score'];
-var visibleCols = loadLS('tb_visible_cols_v6', DEFAULT_COLS);
-var TEXT_KEYS = ['campaignName','accountName','objective','attribution','bidStrategy','reportingEnds','optimizationGoal','learningPhaseStatus','audienceType'];
+var DEFAULT_COLS = ['campaignName','status','accountName','dailyBudget','spent','results','reach','frequency','cpm','cpc','ctrLink','purchases','purchaseValue','roas','cpa','score'];
+var visibleCols = loadLS('tb_visible_cols_v7', DEFAULT_COLS);
+var TEXT_KEYS = ['campaignName','status','accountName','objective','attribution','bidStrategy','reportingEnds','optimizationGoal','learningPhaseStatus','audienceType'];
 
 /* ==========================================================================
    2. HÀM ĐỊNH DẠNG TÀI CHÍNH & TIỀN TỆ VNĐ CHUẨN XÁC
@@ -6268,6 +6352,7 @@ function tsOf(dateStr){
   return new Date(dateStr).getTime();
 }
 function ymd(d){ return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
+function ymdUTC_(d){ return d.getUTCFullYear()+'-'+('0'+(d.getUTCMonth()+1)).slice(-2)+'-'+('0'+d.getUTCDate()).slice(-2); }
 
 function buildCardPanel(){
   var cg = document.getElementById('cardGrid');
@@ -6585,19 +6670,23 @@ function renderAccountAllocation() {
     return;
   }
 
+  var activePalette = ['#2563EB','#F59E0B','#10B981','#EF4444','#8B5CF6','#EC4899','#06B6D4','#84CC16','#F97316'];
   var segmentsHtml = '';
   var legendsHtml = '';
+  var activeColorIdx = 0;
 
   list.forEach(function(acc) {
     if (acc.spent <= 0) return;
+    var segColor = activePalette[activeColorIdx % activePalette.length];
+    activeColorIdx++;
     var share = (acc.spent / totalSpend * 100);
     var accRoas = acc.spent > 0 ? (acc.purchaseValue / acc.spent).toFixed(2) + 'x' : '0x';
     var title = esc(acc.name) + ': ' + formatVND(acc.spent) + ' (' + share.toFixed(1) + '%) &middot; ROAS: ' + accRoas;
 
-    segmentsHtml += '<div class="alloc-segment" style="width:' + share.toFixed(2) + '%;background-color:' + acc.color + '" title="' + title + '"></div>';
+    segmentsHtml += '<div class="alloc-segment" style="width:' + share.toFixed(2) + '%;background-color:' + segColor + '" title="' + title + '"></div>';
 
     legendsHtml += '<div class="alloc-legend-item" title="' + title + '">' +
-      '<span class="alloc-dot" style="background-color:' + acc.color + '"></span>' +
+      '<span class="alloc-dot" style="background-color:' + segColor + '"></span>' +
       '<span class="alloc-name">' + esc(acc.shortName) + '</span>' +
       '<span class="alloc-spend">' + formatVND(acc.spent, true) + '</span>' +
       '<span class="alloc-share">(' + share.toFixed(1) + '%)</span>' +
@@ -6605,13 +6694,30 @@ function renderAccountAllocation() {
     '</div>';
   });
 
+  var selectedScopeIds = getSelectedAccountIds();
+  var scopedAccounts = (selectedScopeIds.indexOf('ALL') !== -1 || !selectedScopeIds.length)
+    ? DASHBOARD_ACCOUNTS
+    : DASHBOARD_ACCOUNTS.filter(function(a){ return selectedScopeIds.indexOf(a.id) !== -1; });
+  var zeroSpendAccounts = scopedAccounts.filter(function(a){
+    return !accMap[a.id] || !(accMap[a.id].spent > 0);
+  });
+  var zeroSpendHtml = '';
+  if (zeroSpendAccounts.length > 0) {
+    zeroSpendHtml = '<div style="margin-top:8px;padding:7px 10px;border-radius:8px;background:var(--slate-50,#F8FAFC);border:1px dashed var(--slate-200,#E2E8F0);font-size:11.5px;color:var(--slate-600,#475569)">' +
+      '<i class="fas fa-circle-info" style="color:var(--slate-400,#94A3B8);margin-right:5px" aria-hidden="true"></i>' +
+      '<strong>Không có chi tiêu trong khoảng thời gian:</strong> ' +
+      zeroSpendAccounts.map(function(a){ return esc(a.shortName || a.name) + ' (0 ₫)'; }).join(' &middot; ') +
+    '</div>';
+  }
+
   wrap.innerHTML = '<div class="alloc-container">' +
     '<div class="alloc-head">' +
-      '<div class="alloc-title"><i class="fas fa-layer-group" style="color:var(--meta-blue)"></i> <span>Tỷ Trọng Ngân Sách ' + list.filter(function(a){ return a.spent > 0; }).length + ' / ' + DASHBOARD_ACCOUNTS.length + ' Tài Khoản Quảng Cáo</span></div>' +
+      '<div class="alloc-title"><i class="fas fa-layer-group" style="color:var(--meta-blue)"></i> <span>Tỷ Trọng Ngân Sách ' + list.filter(function(a){ return a.spent > 0; }).length + ' / ' + scopedAccounts.length + ' Tài Khoản Quảng Cáo</span></div>' +
       '<div class="alloc-total">Tổng chi tiêu: <strong>' + formatVND(totalSpend) + '</strong></div>' +
     '</div>' +
     '<div class="alloc-bar-track">' + segmentsHtml + '</div>' +
     '<div class="alloc-legend-wrap">' + legendsHtml + '</div>' +
+    zeroSpendHtml +
   '</div>';
 }
 
@@ -7184,15 +7290,52 @@ function renderDistribution() {
   if(!canvas) return;
 
   var map = {};
+  var spendByAccId = {};
   STATE.rows.forEach(function(r) {
     var acc = findDashboardAccount_(r);
     var key = acc ? acc.shortName : (r.accountName || r.accountId || 'Tài khoản khác');
     map[key] = (map[key] || 0) + (r.spent || 0);
+    if (acc && acc.id) {
+      spendByAccId[acc.id] = (spendByAccId[acc.id] || 0) + (r.spent || 0);
+    }
   });
 
-  var labels = Object.keys(map);
-  var data = labels.map(function(k){ return Math.round(map[k]); });
-  var palette = ['#0064E0','#0866FF','#10B981','#059669','#8B5CF6','#F59E0B','#EC4899','#06B6D4','#6366F1'];
+  var sortedEntries = Object.keys(map).map(function(k) {
+    return { name: k, spent: Math.round(map[k]) };
+  }).filter(function(e) {
+    return e.spent > 0;
+  }).sort(function(a, b) {
+    return b.spent - a.spent;
+  });
+
+  var total = sortedEntries.reduce(function(sum, e){ return sum + e.spent; }, 0);
+  var labels = sortedEntries.map(function(e) {
+    var pct = total > 0 ? ((e.spent / total) * 100).toFixed(1) : '0.0';
+    return e.name + ' · ' + formatVND(e.spent, true) + ' (' + pct + '%)';
+  });
+  var rawNames = sortedEntries.map(function(e){ return e.name; });
+  var data = sortedEntries.map(function(e){ return e.spent; });
+  var palette = ['#2563EB','#F59E0B','#10B981','#EF4444','#8B5CF6','#EC4899','#06B6D4','#84CC16','#F97316'];
+
+  var noteEl = document.getElementById('distributionZeroSpendNote');
+  if (noteEl) {
+    var selectedScopeIds = getSelectedAccountIds();
+    var scopedAccounts = (selectedScopeIds.indexOf('ALL') !== -1 || !selectedScopeIds.length)
+      ? DASHBOARD_ACCOUNTS
+      : DASHBOARD_ACCOUNTS.filter(function(a){ return selectedScopeIds.indexOf(a.id) !== -1; });
+    var zeroAccs = scopedAccounts.filter(function(a){
+      return !(spendByAccId[a.id] > 0);
+    });
+    if (zeroAccs.length > 0) {
+      noteEl.style.display = 'block';
+      noteEl.innerHTML = '<i class="fas fa-circle-info" style="color:#94A3B8;margin-right:5px" aria-hidden="true"></i>' +
+        '<strong>Không có chi tiêu trong khoảng thời gian:</strong> ' +
+        zeroAccs.map(function(a){ return esc(a.shortName || a.name) + ' (0 ₫)'; }).join(' &middot; ');
+    } else {
+      noteEl.style.display = 'none';
+      noteEl.innerHTML = '';
+    }
+  }
 
   if(distributionChart) distributionChart.destroy();
 
@@ -7202,23 +7345,31 @@ function renderDistribution() {
       labels: labels,
       datasets: [{
         data: data,
-        backgroundColor: palette,
-        borderWidth: 2,
+        backgroundColor: data.map(function(_, idx){ return palette[idx % palette.length]; }),
+        borderWidth: 2.5,
         borderColor: '#ffffff'
       }]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      cutout: '62%',
+      cutout: '60%',
       plugins: {
-        legend: { position:'bottom', labels:{ usePointStyle:true, padding:12, font:{ family:"'Inter',sans-serif", size:10.5 } } },
+        legend: {
+          position:'bottom',
+          labels:{
+            usePointStyle:true,
+            padding:12,
+            color:'#334155',
+            font:{ family:"'Inter',sans-serif", size:11, weight:'600' }
+          }
+        },
         tooltip: {
           callbacks: {
             label: function(c) {
-              var total = c.dataset.data.reduce(function(a,b){return a+b;},0);
               var pct = total > 0 ? ((c.parsed / total) * 100).toFixed(1) : 0;
-              return c.label + ': ' + formatVND(c.parsed) + ' (' + pct + '%)';
+              var nm = rawNames[c.dataIndex] || c.label;
+              return nm + ': ' + formatVND(c.parsed) + ' (' + pct + '%)';
             }
           }
         }
@@ -7525,6 +7676,10 @@ function formatSmartCell(c, d, maxSpend, maxValue) {
       return '<span class="cell-primary-name" title="' + esc(v) + '">' + esc(v) + '</span>';
     case 'badge':
       return v ? '<span class="badge ' + badgeClassFor(d.key, v) + '" title="' + esc(v) + '">' + esc(v) + '</span>' : '<span class="muted">—</span>';
+    case 'status':
+      if (!v) return '<span class="muted" title="Bấm Đồng bộ Meta Ads Ngay để cập nhật trạng thái">—</span>';
+      var stInfo = adStatusInfo_(v);
+      return '<span class="ad-status-pill ' + stInfo.cls + '" title="' + esc(v) + '"><span class="dot"></span>' + esc(stInfo.label) + '</span>';
     case 'money':
       return formatVND(v);
     case 'moneyNull':
@@ -7700,7 +7855,7 @@ function renderAdsTable(ads) {
   if (!tbody) return;
 
   if (!ads || !ads.length) {
-    tbody.innerHTML = '<tr><td colspan="10"><div class="no-data"><i class="fas fa-rectangle-ad"></i><h3>Không có quảng cáo phù hợp</h3></div></td></tr>';
+    tbody.innerHTML = '<tr><td colspan="11"><div class="no-data"><i class="fas fa-rectangle-ad"></i><h3>Không có quảng cáo phù hợp</h3></div></td></tr>';
     return;
   }
 
@@ -7724,6 +7879,10 @@ function renderAdsTable(ads) {
     var cpaHeat = getHeatmapClass('heat-cpa', a.cpa);
 
     var barPct = Math.min(100, Math.max(4, Math.round(((a.spent||0) / maxSpend) * 100)));
+    var stInfo = a.status ? adStatusInfo_(a.status) : null;
+    var stHtml = stInfo
+      ? '<span class="ad-status-pill ' + stInfo.cls + '" title="' + esc(a.status) + '"><span class="dot"></span>' + esc(stInfo.label) + '</span>'
+      : '<span class="muted">—</span>';
 
     return '<tr>' +
       '<td class="thumb-cell">' + thumbHtml + '</td>' +
@@ -7733,6 +7892,7 @@ function renderAdsTable(ads) {
           esc(a.realCampaignName) + ' &middot; ' + esc(a.adSetName) +
         '</div>' +
       '</td>' +
+      '<td>' + stHtml + '</td>' +
       '<td><span class="badge ' + (a.creativeType==='Video'?'video':'image') + '">' + esc(a.creativeType||'Image') + '</span></td>' +
       '<td class="num">' +
         '<div class="data-bar-wrap">' +
@@ -7843,13 +8003,23 @@ function verdictClass_(v){
 
 function adStatusInfo_(status){
   var s = String(status||'').toUpperCase();
+  if (!s) return { cls:'paused', label:'Chưa đồng bộ' };
   if (s === 'ACTIVE') return { cls:'active', label:'Đang chạy' };
   if (s === 'PAUSED' || s === 'CAMPAIGN_PAUSED' || s === 'ADSET_PAUSED') {
-    return { cls:'paused', label: 'Tạm dừng' };
+    return { cls:'paused', label: 'Đang dừng' };
   }
+  if (s === 'ARCHIVED' || s === 'DELETED') return { cls:'paused', label:'Đã lưu trữ' };
   if (s === 'WITH_ISSUES' || s === 'DISAPPROVED') return { cls:'issue', label: 'Gặp sự cố' };
   if (s === 'IN_PROCESS' || s === 'PENDING_REVIEW') return { cls:'review', label:'Đang xét duyệt' };
-  return { cls:'paused', label:'Tạm dừng' };
+  return { cls:'paused', label: s };
+}
+
+function matchesStatusFilter_(rawStatus, filterVal) {
+  if (!filterVal) return true;
+  var s = String(rawStatus || '').toUpperCase();
+  if (filterVal === 'ACTIVE') return s === 'ACTIVE';
+  if (filterVal === 'PAUSED') return s === 'PAUSED' || s === 'CAMPAIGN_PAUSED' || s === 'ADSET_PAUSED' || s === 'ARCHIVED' || s === 'DELETED';
+  return s === String(filterVal).toUpperCase();
 }
 
 function buildAdsCardPanel(){
@@ -7919,6 +8089,7 @@ var currentRange = { preset: 'last7d', from: '', to: '' };
 var tempRange = { preset: 'last7d', from: '', to: '' };
 var startViewDate = new Date();
 var endViewDate = new Date();
+var hasUserSelectedDateRange_ = false;
 
 function syncAccountCheckboxesFromState_(){
   var cbs = document.querySelectorAll('#accountCheckboxList input[type="checkbox"]');
@@ -8125,15 +8296,153 @@ function findDashboardAccount_(r) {
 
 function getGlobalFilterKey_() {
   var accs = getSelectedAccountIds().slice().sort();
+  var camps = (typeof getMultiPickerValues === 'function') ? getMultiPickerValues('globalCampPicker').slice().sort() : [];
+  var spendOnlyEl = document.getElementById('globalActiveSpendOnly');
   return JSON.stringify({
     accs: accs,
     from: currentRange.from || '',
-    to: currentRange.to || ''
+    to: currentRange.to || '',
+    obj: val('globalObjectiveSelect') || val('filterObjective') || '',
+    camps: camps,
+    spendOnly: spendOnlyEl ? !!spendOnlyEl.checked : true
   });
 }
 
+var SHARED_PICKER_GROUPS_ = {
+  campaign: ['globalCampPicker', 'campPicker', 'adsetCampPicker', 'adsCampPicker', 'reportCampPicker'],
+  adset:    ['adsetNamePicker', 'adsAdSetPicker']
+};
+var SHARED_PICKER_STATE_ = {
+  campaign: [],
+  adset:    []
+};
+
+function findSharedPickerGroup_(id) {
+  var keys = Object.keys(SHARED_PICKER_GROUPS_);
+  for (var i = 0; i < keys.length; i++) {
+    if (SHARED_PICKER_GROUPS_[keys[i]].indexOf(id) !== -1) return keys[i];
+  }
+  return null;
+}
+
+function syncSharedPickerGroup_(sourceId, values) {
+  var group = findSharedPickerGroup_(sourceId);
+  if (!group) return;
+  var clean = (values || []).map(function(v){ return String(v || '').trim(); }).filter(Boolean);
+  SHARED_PICKER_STATE_[group] = clean.slice();
+  SHARED_PICKER_GROUPS_[group].forEach(function(siblingId) {
+    if (siblingId === sourceId) return;
+    if (typeof MULTI_PICKERS !== 'undefined' && MULTI_PICKERS[siblingId]) {
+      setMultiPickerValues(siblingId, clean);
+    }
+  });
+  if (group === 'campaign') {
+    adsetCampaign = (clean.length === 1) ? clean[0] : '';
+    if (typeof updateCampaignDrilldownUI_ === 'function') {
+      updateCampaignDrilldownUI_();
+    }
+  }
+}
+
+function getFilterStorageKey_() {
+  var uid = (typeof currentUser !== 'undefined' && currentUser)
+    ? (currentUser.username || currentUser.email || 'anon')
+    : 'anon';
+  return 'meta_ads_filters_v1_' + String(uid).toLowerCase();
+}
+
+function savePersistedFilterState_() {
+  try {
+    if (typeof sessionStorage === 'undefined' || !currentUser) return;
+    var payload = {
+      accountIds: (selectedAccountIds || []).slice(),
+      range: currentRange ? {
+        from: currentRange.from || '',
+        to: currentRange.to || '',
+        preset: currentRange.preset || 'last7d'
+      } : null,
+      hasUserSelectedDateRange: !!hasUserSelectedDateRange_,
+      activePill: activePill || null,
+      campaigns: (SHARED_PICKER_STATE_.campaign || []).slice(),
+      adsets: (SHARED_PICKER_STATE_.adset || []).slice(),
+      adsNames: (typeof getMultiPickerValues === 'function') ? getMultiPickerValues('adsNamePicker') : [],
+      objective: val('globalObjectiveSelect') || val('filterObjective'),
+      roasMin: val('filterRoasMin'),
+      activeSpendOnly: (function(){ var el = document.getElementById('globalActiveSpendOnly'); return el ? !!el.checked : true; })()
+    };
+    sessionStorage.setItem(getFilterStorageKey_(), JSON.stringify(payload));
+  } catch (e) {}
+}
+
+function restorePersistedFilterState_() {
+  try {
+    if (typeof sessionStorage === 'undefined' || !currentUser) return;
+    var raw = sessionStorage.getItem(getFilterStorageKey_());
+    if (!raw) return;
+    var saved = JSON.parse(raw);
+    if (!saved || typeof saved !== 'object') return;
+
+    if (Array.isArray(saved.accountIds) && DASHBOARD_ACCOUNTS.length) {
+      var allowedSet = {};
+      DASHBOARD_ACCOUNTS.forEach(function(a){ allowedSet[a.id] = true; });
+      var validAccs = saved.accountIds.filter(function(id){ return !!allowedSet[id]; });
+      if (validAccs.length > 0) {
+        selectedAccountIds = validAccs;
+        initAccountSelector();
+      }
+    }
+
+    if (saved.range && saved.range.from && saved.range.to) {
+      currentRange.from = saved.range.from;
+      currentRange.to = saved.range.to;
+      currentRange.preset = saved.range.preset || 'custom';
+      tempRange.from = currentRange.from;
+      tempRange.to = currentRange.to;
+      tempRange.preset = currentRange.preset;
+      hasUserSelectedDateRange_ = !!saved.hasUserSelectedDateRange;
+      activePill = saved.activePill || null;
+      syncAllDateInputsFromRange_();
+      updateHeaderDateDisplay();
+      updatePillUI();
+    }
+
+    if (Array.isArray(saved.campaigns)) {
+      SHARED_PICKER_STATE_.campaign = saved.campaigns.slice();
+      SHARED_PICKER_GROUPS_.campaign.forEach(function(id){
+        if (MULTI_PICKERS[id]) setMultiPickerValues(id, saved.campaigns);
+      });
+      adsetCampaign = (saved.campaigns.length === 1) ? saved.campaigns[0] : '';
+    }
+    if (Array.isArray(saved.adsets)) {
+      SHARED_PICKER_STATE_.adset = saved.adsets.slice();
+      SHARED_PICKER_GROUPS_.adset.forEach(function(id){
+        if (MULTI_PICKERS[id]) setMultiPickerValues(id, saved.adsets);
+      });
+    }
+    if (Array.isArray(saved.adsNames) && MULTI_PICKERS.adsNamePicker) {
+      setMultiPickerValues('adsNamePicker', saved.adsNames);
+    }
+    var objEl = document.getElementById('filterObjective');
+    if (objEl && saved.objective != null) objEl.value = saved.objective;
+    var gObjEl = document.getElementById('globalObjectiveSelect');
+    if (gObjEl && saved.objective != null) gObjEl.value = saved.objective;
+    var adsObjEl = document.getElementById('adsObjective');
+    if (adsObjEl && saved.objective != null) adsObjEl.value = saved.objective;
+    var roasEl = document.getElementById('filterRoasMin');
+    if (roasEl && saved.roasMin != null) roasEl.value = saved.roasMin;
+    var spendOnlyEl = document.getElementById('campActiveSpendOnly');
+    if (spendOnlyEl && typeof saved.activeSpendOnly === 'boolean') spendOnlyEl.checked = saved.activeSpendOnly;
+    var gSpendEl = document.getElementById('globalActiveSpendOnly');
+    if (gSpendEl && typeof saved.activeSpendOnly === 'boolean') gSpendEl.checked = saved.activeSpendOnly;
+    var adsActiveEl = document.getElementById('adsActiveOnly');
+    if (adsActiveEl && typeof saved.activeSpendOnly === 'boolean') adsActiveEl.checked = saved.activeSpendOnly;
+  } catch (e) {}
+}
+
 function clearDependentPickersOnAccountChange_() {
-  ['campPicker', 'adsetCampPicker', 'adsetNamePicker', 'reportCampPicker', 'adsCampPicker', 'adsAdSetPicker', 'adsNamePicker'].forEach(function(id){
+  SHARED_PICKER_STATE_.campaign = [];
+  SHARED_PICKER_STATE_.adset = [];
+  ['globalCampPicker', 'campPicker', 'adsetCampPicker', 'adsetNamePicker', 'reportCampPicker', 'adsCampPicker', 'adsAdSetPicker', 'adsNamePicker'].forEach(function(id){
     if (typeof MULTI_PICKERS !== 'undefined' && MULTI_PICKERS[id]) {
       setMultiPickerValues(id, []);
     }
@@ -8142,6 +8451,7 @@ function clearDependentPickersOnAccountChange_() {
   if (typeof updateCampaignDrilldownUI_ === 'function') {
     updateCampaignDrilldownUI_();
   }
+  savePersistedFilterState_();
 }
 
 function syncAllDateInputsFromRange_() {
@@ -8228,12 +8538,26 @@ function filterCampaignsInMemory_(rawRes, filters) {
     return true;
   }
 
+  // Danh sách mục tiêu khả dụng (trước khi lọc theo objective để không làm ẩn các mục tiêu khác)
+  var objSet = {};
+  accountScopedRows.forEach(function(r) {
+    if (!r.objective || r.objective === 'Unknown') return;
+    if (filters.dateFrom || filters.dateTo || isFinite(fromTs) || isFinite(toTs)) {
+      var t = r.reportingEndsTs || tsOf(r.reportingEnds);
+      if (isNaN(t)) return;
+      if (isFinite(fromTs) && t < fromTs) return;
+      if (isFinite(toTs) && t > toTs) return;
+    }
+    objSet[r.objective] = true;
+  });
+  var allObjectives = Object.keys(objSet).sort();
+
   var dateAndCampFilteredRows = accountScopedRows.filter(function(r) {
     return testDateAndCampMatch_(r, fromTs, toTs);
   });
 
   var autoAdjustedRange = null;
-  if (dateAndCampFilteredRows.length === 0 && accountScopedRows.length > 0 && isFinite(minDateTs) && isFinite(maxDateTs)) {
+  if (dateAndCampFilteredRows.length === 0 && accountScopedRows.length > 0 && isFinite(minDateTs) && isFinite(maxDateTs) && (filters.isInitialLoad && filters.autoFallback !== false && !hasUserSelectedDateRange_)) {
     var fallbackFromTs = Math.max(minDateTs, maxDateTs - 6 * 86400000);
     var dF = new Date(fallbackFromTs);
     var fallbackFromStr = dF.getUTCFullYear() + '-' + ('0' + (dF.getUTCMonth() + 1)).slice(-2) + '-' + ('0' + dF.getUTCDate()).slice(-2);
@@ -8302,6 +8626,7 @@ function filterCampaignsInMemory_(rawRes, filters) {
     if (r.qRank != null) { c.qPointsSum_ += num(r.qRank); c.ePointsSum_ += num(r.eRank); c.cPointsSum_ += num(r.cRank); c.rankCount_++; }
   });
 
+  var campStatusMap = rawRes.campaignStatusMap || {};
   var campaigns = Object.keys(campMap).map(function(k) {
     var c = campMap[k];
     c.roas = c.spent > 0 ? (c.purchaseValue / c.spent) : 0;
@@ -8309,18 +8634,22 @@ function filterCampaignsInMemory_(rawRes, filters) {
     c.cpc = c.clicks > 0 ? (c.spent / c.clicks) : 0;
     c.ctrLink = c.impressions > 0 ? (c.clicks / c.impressions * 100) : 0;
     c.ctrAll = c.impressions > 0 ? (c.allClicksSum_ / c.impressions * 100) : c.ctrLink;
-    c.frequency = c.reach > 0 ? (c.impressions / c.reach) : (c.count_ > 0 ? (c.frequencySum_ / c.count_) : 1);
+    c.frequency = c.reach > 0 ? (c.impressions / c.reach) : (c.count_ > 0 ? (c.frequencySum_ / c.count_) : 0);
     c.cpa = c.purchases > 0 ? (c.spent / c.purchases) : 0;
+    c.status = campStatusMap[c._groupKey] || campStatusMap[(c.accountId || '') + '\u0000' + c.campaignName] || campStatusMap[c.campaignName] || '';
     return c;
   });
 
-  // 4. Lọc theo ngưỡng chi tiêu & ROAS
+  // 4. Lọc theo ngưỡng chi tiêu, ROAS, trạng thái & loại bỏ dòng 0 chi tiêu (nếu bật)
   var sMin = filters.spentMin !== '' && filters.spentMin != null ? parseFloat(filters.spentMin) : -Infinity;
   var sMax = filters.spentMax !== '' && filters.spentMax != null ? parseFloat(filters.spentMax) : Infinity;
   var rMin = filters.roasMin !== '' && filters.roasMin != null ? parseFloat(filters.roasMin) : -Infinity;
   var rMax = filters.roasMax !== '' && filters.roasMax != null ? parseFloat(filters.roasMax) : Infinity;
+  var activeSpendOnly = (filters.activeSpendOnly !== false);
 
   campaigns = campaigns.filter(function(c) {
+    if (activeSpendOnly && !(c.spent > 0)) return false;
+    if (filters.status && !matchesStatusFilter_(c.status, filters.status)) return false;
     if (c.spent < sMin || c.spent > sMax) return false;
     if (c.roas < rMin || c.roas > rMax) return false;
     return true;
@@ -8348,6 +8677,7 @@ function filterCampaignsInMemory_(rawRes, filters) {
     summary.totalThruplays += num(r.thruplays);
   });
   summary.roas = summary.totalSpent > 0 ? (summary.totalPurchaseValue / summary.totalSpent) : 0;
+  summary.frequency = summary.totalReach > 0 ? (summary.totalImpressions / summary.totalReach) : 0;
   summary.ctrLink = summary.totalImpressions > 0 ? (summary.totalClicks / summary.totalImpressions * 100) : 0;
   summary.frequency = summary.totalReach > 0 ? (summary.totalImpressions / summary.totalReach) : 0;
   summary.cpm = summary.totalImpressions > 0 ? (summary.totalSpent / summary.totalImpressions * 1000) : 0;
@@ -8355,14 +8685,32 @@ function filterCampaignsInMemory_(rawRes, filters) {
   summary.cpa = summary.totalPurchases > 0 ? (summary.totalSpent / summary.totalPurchases) : 0;
   summary.accountQuality = { score10: 8.0, dims:{q:2.6, e:2.6, c:2.6} };
 
-  // Danh sách meta cho bộ chọn
+  // Danh sách meta cho bộ chọn — giới hạn theo tài khoản + khoảng ngày đang lọc (và chi tiêu > 0 nếu bật)
+  var pickerFromTs = autoAdjustedRange ? tsOf(autoAdjustedRange.from) : fromTs;
+  var pickerToTs = autoAdjustedRange ? (tsOf(autoAdjustedRange.to) + 86399999) : toTs;
+  var campSpendMap = {};
   var metaMap = {};
   accountScopedRows.forEach(function(r) {
-    if (r.campaignName && r.campaignName !== '(unnamed)' && !metaMap[r.campaignName]) {
+    if (!r.campaignName || r.campaignName === '(unnamed)') return;
+    if (filters.dateFrom || filters.dateTo || isFinite(pickerFromTs) || isFinite(pickerToTs)) {
+      var t = r.reportingEndsTs || tsOf(r.reportingEnds);
+      if (isNaN(t)) return;
+      if (isFinite(pickerFromTs) && t < pickerFromTs) return;
+      if (isFinite(pickerToTs) && t > pickerToTs) return;
+    }
+    if (filters.objective && r.objective !== filters.objective) return;
+    campSpendMap[r.campaignName] = (campSpendMap[r.campaignName] || 0) + num(r.spent);
+    if (!metaMap[r.campaignName]) {
       metaMap[r.campaignName] = r.accountName || r.accountId || '';
     }
   });
-  var allCampaignMeta = Object.keys(metaMap).sort().map(function(name) {
+  var pickerNames = Object.keys(metaMap).filter(function(name) {
+    if (activeSpendOnly && !(campSpendMap[name] > 0)) {
+      return targetCampNames.indexOf(name) !== -1;
+    }
+    return true;
+  }).sort();
+  var allCampaignMeta = pickerNames.map(function(name) {
     return { name: name, accountName: metaMap[name] };
   });
 
@@ -8371,7 +8719,8 @@ function filterCampaignsInMemory_(rawRes, filters) {
     rows: finalRows,
     campaigns: campaigns,
     summary: summary,
-    allCampaignNames: Object.keys(metaMap).sort(),
+    allObjectives: allObjectives,
+    allCampaignNames: pickerNames,
     allCampaignMeta: allCampaignMeta,
     generatedAt: rawRes.generatedAt || new Date().toLocaleString(),
     fromCache: true,
@@ -8445,9 +8794,9 @@ function filterAdSetsInMemory_(rawRes, filters) {
   });
 
   var autoAdjustedRange = null;
-  if (rows.length === 0 && accountScopedRows.length > 0 && isFinite(minDateTs) && isFinite(maxDateTs) && (filters.isInitialLoad || filters.autoFallback !== false)) {
+  if (rows.length === 0 && accountScopedRows.length > 0 && isFinite(minDateTs) && isFinite(maxDateTs) && (filters.isInitialLoad && filters.autoFallback !== false && !hasUserSelectedDateRange_)) {
     var fallbackFromTs = Math.max(minDateTs, maxDateTs - 6 * 86400000);
-    var fallbackFromStr = ymd(new Date(fallbackFromTs));
+    var fallbackFromStr = ymdUTC_(new Date(fallbackFromTs));
     var fallbackToStr = maxDateStr || ymd(new Date(maxDateTs));
     var fallbackRows = accountScopedRows.filter(function(r) {
       return testAdSetDateMatch_(r, fallbackFromTs, maxDateTs + 86399999);
@@ -8458,6 +8807,18 @@ function filterAdSetsInMemory_(rawRes, filters) {
     }
   }
 
+  var dateScopedAdSetRows = rows.slice();
+  var adsetObjSet = {};
+  dateScopedAdSetRows.forEach(function(r) {
+    if (r.objective && r.objective !== 'Unknown') adsetObjSet[r.objective] = true;
+  });
+  var allAdSetObjectives = Object.keys(adsetObjSet).sort();
+
+  if (filters.objective) {
+    rows = rows.filter(function(r) { return r.objective === filters.objective; });
+  }
+
+  var activeSpendOnlyAdSet = (filters.activeSpendOnly !== false);
   var targetCampaigns = (Array.isArray(filters.campaignNames) && filters.campaignNames.length)
     ? filters.campaignNames.filter(Boolean)
     : (filters.campaignName ? [filters.campaignName] : []);
@@ -8482,7 +8843,9 @@ function filterAdSetsInMemory_(rawRes, filters) {
         realCampaignName: r._realCampaign || '',
         objective: r.objective || '',
         spent: 0, impressions: 0, clicks: 0, reach: 0, purchases: 0, purchaseValue: 0, results: 0,
-        allClicksSum_: 0
+        allClicksSum_: 0,
+        frequencySum_: 0,
+        count_: 0
       };
     }
     var a = adsetMap[key];
@@ -8494,8 +8857,10 @@ function filterAdSetsInMemory_(rawRes, filters) {
     a.purchaseValue += num(r.purchaseValue);
     a.results += num(r.results);
     a.allClicksSum_ += num(r.allClicks || (r.impressions && r.ctrAll ? (r.impressions * r.ctrAll / 100) : r.clicks));
+    if (r.frequency) { a.frequencySum_ += num(r.frequency); a.count_++; }
   });
 
+  var adsetStatusMap = rawRes.adsetStatusMap || {};
   var adsets = Object.keys(adsetMap).map(function(k) {
     var a = adsetMap[k];
     a.roas = a.spent > 0 ? (a.purchaseValue / a.spent) : 0;
@@ -8503,33 +8868,79 @@ function filterAdSetsInMemory_(rawRes, filters) {
     a.cpc = a.clicks > 0 ? (a.spent / a.clicks) : 0;
     a.ctrLink = a.impressions > 0 ? (a.clicks / a.impressions * 100) : 0;
     a.ctrAll = a.impressions > 0 ? (a.allClicksSum_ / a.impressions * 100) : a.ctrLink;
+    a.frequency = a.reach > 0 ? (a.impressions / a.reach) : (a.count_ > 0 ? (a.frequencySum_ / a.count_) : 0);
     a.cpa = a.purchases > 0 ? (a.spent / a.purchases) : 0;
+    var st = adsetStatusMap[a.campaignName] || {};
+    a.learningPhaseStatus = st.learningPhaseStatus || '';
+    a.audienceType = st.audienceType || '';
+    a.status = st.effectiveStatus || '';
     return a;
   });
 
+  var rMinAdSet = filters.roasMin !== '' && filters.roasMin != null ? parseFloat(filters.roasMin) : -Infinity;
+  if (filters.activeSpendOnly !== false || isFinite(rMinAdSet) || filters.status) {
+    adsets = adsets.filter(function(a) {
+      if (filters.activeSpendOnly !== false && !(a.spent > 0)) return false;
+      if (filters.status && !matchesStatusFilter_(a.status, filters.status)) return false;
+      if (isFinite(rMinAdSet) && a.roas < rMinAdSet) return false;
+      return true;
+    });
+  }
+
   var summary = emptySummaryClient();
-  rows.forEach(function(r) {
-    summary.totalSpent += num(r.spent);
-    summary.totalImpressions += num(r.impressions);
-    summary.totalReach += num(r.reach);
-    summary.totalClicks += num(r.clicks);
-    summary.totalPurchases += num(r.purchases);
-    summary.totalResults += num(r.results);
-    summary.totalPurchaseValue += num(r.purchaseValue);
+  adsets.forEach(function(a) {
+    summary.totalSpent += num(a.spent);
+    summary.totalImpressions += num(a.impressions);
+    summary.totalReach += num(a.reach);
+    summary.totalClicks += num(a.clicks);
+    summary.totalPurchases += num(a.purchases);
+    summary.totalResults += num(a.results);
+    summary.totalPurchaseValue += num(a.purchaseValue);
   });
   summary.roas = summary.totalSpent > 0 ? (summary.totalPurchaseValue / summary.totalSpent) : 0;
+  summary.frequency = summary.totalReach > 0 ? (summary.totalImpressions / summary.totalReach) : 0;
 
-  var campSet = {}, adsetList = [];
-  rawRows.forEach(function(r) {
-    if (r._realCampaign) campSet[r._realCampaign] = true;
-    if (r.campaignName) adsetList.push({ name: r.campaignName, campaignName: r._realCampaign || '' });
+  var adsetCampSpendMap = {};
+  var adsetSpendMap = {};
+  var adsetMetaLookup = {};
+  dateScopedAdSetRows.forEach(function(r) {
+    var rc = r._realCampaign || '';
+    var asn = r.campaignName || '';
+    if (rc) {
+      adsetCampSpendMap[rc] = (adsetCampSpendMap[rc] || 0) + num(r.spent);
+    }
+    if (asn) {
+      if (targetCampaigns.length && targetCampaigns.indexOf(rc) === -1) return;
+      var k = asn + '\u0000' + rc;
+      adsetSpendMap[k] = (adsetSpendMap[k] || 0) + num(r.spent);
+      if (!adsetMetaLookup[k]) {
+        adsetMetaLookup[k] = { name: asn, campaignName: rc };
+      }
+    }
+  });
+  var scopedCampList = Object.keys(adsetCampSpendMap).filter(function(rc) {
+    if (activeSpendOnlyAdSet && !(adsetCampSpendMap[rc] > 0)) {
+      return targetCampaigns.indexOf(rc) !== -1;
+    }
+    return true;
+  }).sort();
+  var adsetList = Object.keys(adsetMetaLookup).filter(function(k) {
+    if (activeSpendOnlyAdSet && !(adsetSpendMap[k] > 0)) {
+      return targetAdSets.indexOf(adsetMetaLookup[k].name) !== -1;
+    }
+    return true;
+  }).map(function(k) {
+    return adsetMetaLookup[k];
+  }).sort(function(a, b) {
+    return a.name.localeCompare(b.name);
   });
 
   return {
     accounts: rawRes.accounts || DASHBOARD_ACCOUNTS,
     rows: rows,
     campaigns: adsets,
-    campaignList: Object.keys(campSet).sort(),
+    allObjectives: allAdSetObjectives,
+    campaignList: scopedCampList,
     adsetList: adsetList,
     summary: summary,
     fromCache: true,
@@ -8555,7 +8966,7 @@ function filterAdsInMemory_(rawRes, filters) {
     ? filters.accountIds 
     : (selectedAccountIds && selectedAccountIds.length ? selectedAccountIds : []);
 
-  var filtered = rawAds.filter(function(a) {
+  var accountScopedAds = rawAds.filter(function(a) {
     if (targetAccounts.length && targetAccounts.indexOf('ALL') === -1) {
       var acc = String(a.accId || a.accountId || '').trim();
       if (acc) {
@@ -8565,14 +8976,45 @@ function filterAdsInMemory_(rawRes, filters) {
         }
       }
     }
-    var targetCamps = Array.isArray(filters.campaignNames) ? filters.campaignNames.filter(Boolean) : (filters.campaignName ? [filters.campaignName] : []);
+    if (filters.activeOnly && !(num(a.spent) > 0)) return false;
+    return true;
+  });
+
+  var targetCamps = Array.isArray(filters.campaignNames) ? filters.campaignNames.filter(Boolean) : (filters.campaignName ? [filters.campaignName] : []);
+  var targetAdSets = Array.isArray(filters.adSetNames) ? filters.adSetNames.filter(Boolean) : (filters.adSetName ? [filters.adSetName] : []);
+  var targetAdNames = Array.isArray(filters.adNames) ? filters.adNames.filter(Boolean) : [];
+
+  var adsCampSet = {};
+  var adsAdSetMap = {};
+  var adsNameMap = {};
+  accountScopedAds.forEach(function(a) {
+    if (a.realCampaignName) adsCampSet[a.realCampaignName] = true;
+    if (targetCamps.length && targetCamps.indexOf(a.realCampaignName) === -1) return;
+    if (a.adSetName && !adsAdSetMap[a.adSetName]) {
+      adsAdSetMap[a.adSetName] = { name: a.adSetName, campaignName: a.realCampaignName || '' };
+    }
+    if (targetAdSets.length && targetAdSets.indexOf(a.adSetName) === -1) return;
+    if (a.adName && !adsNameMap[a.adName]) {
+      adsNameMap[a.adName] = { name: a.adName, adSetName: a.adSetName || '', campaignName: a.realCampaignName || '' };
+    }
+  });
+
+  var adsObjSet = {};
+  accountScopedAds.forEach(function(a) {
+    if (a.objective && a.objective !== 'Unknown') adsObjSet[a.objective] = true;
+  });
+  var allAdsObjectives = Object.keys(adsObjSet).sort();
+
+  var filtered = accountScopedAds.filter(function(a) {
+    if (filters.objective && a.objective !== filters.objective) return false;
+    if (filters.status && !matchesStatusFilter_(a.status, filters.status)) return false;
     if (targetCamps.length && targetCamps.indexOf(a.realCampaignName) === -1) return false;
-
-    var targetAdSets = Array.isArray(filters.adSetNames) ? filters.adSetNames.filter(Boolean) : (filters.adSetName ? [filters.adSetName] : []);
     if (targetAdSets.length && targetAdSets.indexOf(a.adSetName) === -1) return false;
-
-    var targetAdNames = Array.isArray(filters.adNames) ? filters.adNames.filter(Boolean) : [];
     if (targetAdNames.length && targetAdNames.indexOf(a.adName) === -1) return false;
+
+    if (filters.creativeType && a.creativeType !== filters.creativeType) return false;
+    if (filters.activeOnly && !(num(a.spent) > 0)) return false;
+    if (filters.winnersOnly && !(a.scorecard && a.scorecard.verdict === 'Winner')) return false;
 
     if (filters.search) {
       var n = String(filters.search).toLowerCase().trim();
@@ -8582,6 +9024,16 @@ function filterAdsInMemory_(rawRes, filters) {
       if (!mName && !mCamp && !mSet) return false;
     }
     return true;
+  });
+
+  var sortKeyIn = filters.sort || 'roas';
+  filtered.sort(function(x, y) {
+    if (sortKeyIn === 'roas') return num(y.roas) - num(x.roas);
+    if (sortKeyIn === 'ctrLink') return num(y.ctrLink) - num(x.ctrLink);
+    if (sortKeyIn === 'spend') return num(y.spent) - num(x.spent);
+    var xp = (x.scorecard && x.scorecard.percent != null) ? x.scorecard.percent : -1;
+    var yp = (y.scorecard && y.scorecard.percent != null) ? y.scorecard.percent : -1;
+    return yp - xp;
   });
 
   var s = emptySummaryClient();
@@ -8594,13 +9046,18 @@ function filterAdsInMemory_(rawRes, filters) {
   s.roas = s.totalSpent > 0 ? (s.totalPurchaseValue / s.totalSpent) : 0;
   s.ctrLink = filtered.length > 0 ? (filtered.reduce(function(sum, x){ return sum + num(x.ctrLink); }, 0) / filtered.length) : 0;
 
+  var scopedAdsCampList = Object.keys(adsCampSet).sort();
+  var scopedAdsAdSetMeta = Object.keys(adsAdSetMap).sort().map(function(k){ return adsAdSetMap[k]; });
+  var scopedAdsNameList = Object.keys(adsNameMap).sort().map(function(k){ return adsNameMap[k]; });
+
   return {
     accounts: rawRes.accounts || DASHBOARD_ACCOUNTS,
     ads: filtered,
-    campaignList: rawRes.campaignList || [],
-    adsetList: rawRes.adsetList || [],
-    adsetMeta: rawRes.adsetMeta || [],
-    adNameList: rawRes.adNameList || [],
+    allObjectives: allAdsObjectives,
+    campaignList: scopedAdsCampList,
+    adsetList: scopedAdsAdSetMeta.map(function(x){ return x.name; }),
+    adsetMeta: scopedAdsAdSetMeta,
+    adNameList: scopedAdsNameList,
     summary: s,
     generatedAt: rawRes.generatedAt || new Date().toLocaleString(),
     fromCache: true,
@@ -8609,23 +9066,26 @@ function filterAdsInMemory_(rawRes, filters) {
 }
 
 function reloadActiveViewAfterGlobalFilterChange_() {
-  if (activeTab === 'ads') {
-    if (RAW_DATA.ads && RAW_DATA.ads.ads) {
+  savePersistedFilterState_();
+  if (activeTab === 'ads' || (activeTab === 'campaigns' && campaignsSubLevel === 'ad')) {
+    var adsDateKey = (currentRange.from || '') + '|' + (currentRange.to || '');
+    if (RAW_DATA.ads && RAW_DATA.ads.ads && RAW_DATA.ads._dateKey === adsDateKey) {
       onAdsData(filterAdsInMemory_(RAW_DATA.ads, adsFilters()));
       updateCacheStatusBadge_('0.01s (RAM)', 'cached');
     } else {
       loadAdsData();
     }
   } else if (activeTab === 'campaigns' && campaignsSubLevel === 'adset') {
+    populateAdSetCampaigns();
     if (RAW_DATA.adset && RAW_DATA.adset.rows) {
       onAdSetData(filterAdSetsInMemory_(RAW_DATA.adset, adsetFilters()));
       updateCacheStatusBadge_('0.01s (RAM)', 'cached');
     } else {
-      populateAdSetCampaigns();
       loadAdSetData();
     }
   } else if (activeTab === 'breakdown') {
     if (RAW_DATA.campaign && RAW_DATA.campaign.rows) {
+      lastLoadedFilterKey_.campaign = getGlobalFilterKey_();
       onData(filterCampaignsInMemory_(RAW_DATA.campaign, readFilters()));
       updateCacheStatusBadge_('0.01s (RAM)', 'cached');
     }
@@ -8941,6 +9401,7 @@ function applyHeaderDateRange(){
     showToast('Vui lòng chọn ngày bắt đầu và kết thúc.');
     return;
   }
+  hasUserSelectedDateRange_ = true;
   currentRange.from = tempRange.from;
   currentRange.to = tempRange.to;
   currentRange.preset = tempRange.preset;
@@ -9044,6 +9505,16 @@ function initMultiPicker_(id, cfg){
 }
 
 function initAllMultiPickers_(){
+  initMultiPicker_('globalCampPicker', {
+    wrapId: 'globalCampPickerWrap',
+    label: 'Chiến dịch',
+    icon: 'fa-bullhorn',
+    allLabel: 'Tất cả chiến dịch',
+    unitLabel: 'chiến dịch',
+    searchPlaceholder: 'Tìm tên chiến dịch (Enter để chọn khớp)…',
+    emptyText: 'Chưa có chiến dịch phù hợp.',
+    onApply: function(){ reloadActiveViewAfterGlobalFilterChange_(); }
+  });
   initMultiPicker_('campPicker', {
     wrapId: 'campPickerGroup',
     label: 'Chiến dịch',
@@ -9145,9 +9616,18 @@ function renderMultiPickerList_(id){
 function setMultiPickerItems(id, rawItems){
   var p = MULTI_PICKERS[id]; if(!p) return;
   p.items = normalizeMultiPickerItems_(rawItems);
-  var validSet = {};
-  p.items.forEach(function(it){ validSet[it.value] = true; });
-  p.selected = p.selected.filter(function(v){ return !!validSet[v]; });
+  var group = findSharedPickerGroup_(id);
+  if (group && SHARED_PICKER_STATE_[group] && SHARED_PICKER_STATE_[group].length) {
+    p.selected = SHARED_PICKER_STATE_[group].slice();
+  }
+  if (p.items.length > 0) {
+    var validSet = {};
+    p.items.forEach(function(it){ validSet[it.value] = true; });
+    p.selected = p.selected.filter(function(v){ return !!validSet[v]; });
+    if (group) {
+      SHARED_PICKER_STATE_[group] = p.selected.slice();
+    }
+  }
   renderMultiPickerList_(id);
   updateMultiPickerUI_(id);
 }
@@ -9370,6 +9850,8 @@ function applyMultiPicker(id){
     p.selected = checked;
   }
   updateMultiPickerUI_(id);
+  syncSharedPickerGroup_(id, p.selected);
+  savePersistedFilterState_();
   var wrap = document.getElementById(p.wrapId);
   if(wrap) wrap.classList.remove('open');
   if(typeof p.onApply === 'function'){
@@ -9380,7 +9862,9 @@ function applyMultiPicker(id){
 function readFilters(opts){
   opts = opts || {};
   var accs = getSelectedAccountIds();
-  var campNames = getMultiPickerValues('campPicker');
+  var campNames = getMultiPickerValues('globalCampPicker');
+  if (!campNames.length) campNames = getMultiPickerValues('campPicker');
+  var gSpendEl = document.getElementById('globalActiveSpendOnly');
   return {
     accountIds: accs,
     accountId: accs.length === 1 ? accs[0] : (accs.indexOf('ALL') !== -1 ? 'ALL' : (accs[0] || 'ALL')),
@@ -9389,9 +9873,11 @@ function readFilters(opts){
     dateFrom: currentRange.from || val('headerDateFrom') || val('filterDateFrom'),
     dateTo: currentRange.to || val('headerDateTo') || val('filterDateTo'),
     roasMin: val('filterRoasMin'),
-    objective: val('filterObjective'),
+    status: val('campStatusFilter'),
+    objective: val('globalObjectiveSelect') || val('filterObjective'),
+    activeSpendOnly: gSpendEl ? !!gSpendEl.checked : true,
     isInitialLoad: !!opts.isInitialLoad,
-    autoFallback: opts.autoFallback !== undefined ? !!opts.autoFallback : true
+    autoFallback: opts.autoFallback !== undefined ? !!opts.autoFallback : (!!opts.isInitialLoad && !hasUserSelectedDateRange_)
   };
 }
 
@@ -9407,7 +9893,9 @@ function applyCampaignsTabFilters(){
 
 function resetCampaignsTabFilters(){
   var roasEl = document.getElementById('filterRoasMin'); if(roasEl) roasEl.value='';
-  var objEl = document.getElementById('filterObjective'); if(objEl) objEl.value='';
+  var stEl = document.getElementById('campStatusFilter'); if(stEl) stEl.value='';
+  syncObjectiveSelects_('');
+  onGlobalActiveSpendChange(true, true);
   activePill=null; updatePillUI();
   tableQuickFilter = 'all';
   document.querySelectorAll('.table-quick-btn, #campaignQuickFilters .qf-btn').forEach(function(btn){
@@ -9416,19 +9904,24 @@ function resetCampaignsTabFilters(){
   if(activeTab === 'campaigns' && campaignsSubLevel === 'adset'){
     adsetCampaign = '';
     setMultiPickerValues('adsetCampPicker', []);
+    syncSharedPickerGroup_('adsetCampPicker', []);
     setMultiPickerValues('adsetNamePicker', []);
+    syncSharedPickerGroup_('adsetNamePicker', []);
     var chk = document.getElementById('adsetActiveOnly'); if(chk) chk.checked = false;
     updateCampaignDrilldownUI_();
     populateAdSetCampaigns();
     loadAdSetData();
   } else {
     setMultiPickerValues('campPicker', []);
+    syncSharedPickerGroup_('campPicker', []);
     loadData(readFilters());
   }
+  savePersistedFilterState_();
 }
 
 function applyFilters(){
   var curFilters = readFilters();
+  lastLoadedFilterKey_.campaign = getGlobalFilterKey_();
   if (RAW_DATA.campaign && RAW_DATA.campaign.rows && RAW_DATA.campaign.rows.length) {
     var instant = filterCampaignsInMemory_(RAW_DATA.campaign, curFilters);
     onData(instant);
@@ -9442,18 +9935,65 @@ function resetFilters(){
   resetCampaignsTabFilters();
 }
 
-function populateObjectives(){
-  var sel = document.getElementById('filterObjective');
-  if(!sel) return;
-  var current = sel.value, set = {};
-  STATE.rows.forEach(function(r){ if(r.objective) set[r.objective]=true; });
-  sel.innerHTML = ['<option value="">Tất cả mục tiêu</option>'].concat(Object.keys(set).sort().map(function(o){
+function syncObjectiveSelects_(valStr) {
+  var v = valStr == null ? '' : String(valStr);
+  ['globalObjectiveSelect', 'filterObjective', 'adsObjective'].forEach(function(id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    if (v && !Array.from(el.options).some(function(o){ return o.value === v; })) {
+      var opt = document.createElement('option');
+      opt.value = v; opt.textContent = v;
+      el.appendChild(opt);
+    }
+    el.value = v;
+  });
+}
+
+function onGlobalActiveSpendChange(checked, skipReload) {
+  var valBool = !!checked;
+  ['globalActiveSpendOnly', 'campActiveSpendOnly', 'adsActiveOnly'].forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) el.checked = valBool;
+  });
+  savePersistedFilterState_();
+  if (!skipReload) {
+    reloadActiveViewAfterGlobalFilterChange_();
+  }
+}
+
+function onGlobalObjectiveChange(valStr) {
+  syncObjectiveSelects_(valStr);
+  reloadActiveViewAfterGlobalFilterChange_();
+}
+
+function populateObjectives(listOverride){
+  var list = Array.isArray(listOverride) ? listOverride.slice() : null;
+  if (!list || !list.length) {
+    var set = {};
+    var src = (CAMP && Array.isArray(CAMP.allObjectives) && CAMP.allObjectives.length)
+      ? CAMP.allObjectives
+      : (STATE.rows || []).map(function(r){ return r.objective; });
+    src.forEach(function(o){ if (o && o !== 'Unknown') set[o] = true; });
+    list = Object.keys(set).sort();
+  }
+  var current = val('globalObjectiveSelect') || val('filterObjective') || val('adsObjective') || '';
+  if (current && list.indexOf(current) === -1) {
+    list.push(current);
+    list.sort();
+  }
+  var optionsHtml = ['<option value="">Tất cả mục tiêu</option>'].concat(list.map(function(o){
     return '<option value="'+esc(o)+'">'+esc(o)+'</option>';
   })).join('');
-  if(current) sel.value = current;
+  ['globalObjectiveSelect', 'filterObjective', 'adsObjective'].forEach(function(id){
+    var sel = document.getElementById(id);
+    if (!sel) return;
+    sel.innerHTML = optionsHtml;
+    if (current) sel.value = current;
+  });
 }
 
 function populateCampaignSuggestions(names){
+  setMultiPickerItems('globalCampPicker', names || []);
   setMultiPickerItems('campPicker', names || []);
 }
 
@@ -9464,6 +10004,7 @@ function setPill(kind){
   else if(kind==='30'){ start=new Date(DATA_MAX_TS); start.setDate(start.getDate()-29); }
   else { start=new Date(end.getFullYear(), end.getMonth(), 1); }
   var fromStr = ymd(start), toStr = ymd(end);
+  hasUserSelectedDateRange_ = true;
   currentRange.from = fromStr; currentRange.to = toStr; currentRange.preset = 'custom';
   tempRange.from = fromStr; tempRange.to = toStr; tempRange.preset = 'custom';
   syncAllDateInputsFromRange_();
@@ -9493,6 +10034,9 @@ function switchTab(tab){
   if (tab === 'adsets') {
     tab = 'campaigns';
     campaignsSubLevel = 'adset';
+  } else if (tab === 'ads') {
+    tab = 'campaigns';
+    campaignsSubLevel = 'ad';
   }
   if (tab === 'admin-users') {
     if (!currentUser || currentUser.isSuperAdmin !== true) {
@@ -9500,13 +10044,13 @@ function switchTab(tab){
       tab = 'overview';
     }
   }
-  if (['overview', 'campaigns', 'breakdown', 'ads', 'admin-users'].indexOf(tab) === -1) {
+  if (['overview', 'campaigns', 'breakdown', 'admin-users'].indexOf(tab) === -1) {
     tab = 'overview';
   }
   activeTab = tab;
 
   try {
-    var nextHash = '#tab=' + tab;
+    var nextHash = '#tab=' + (tab === 'campaigns' && campaignsSubLevel === 'ad' ? 'ads' : tab);
     if (window.location.hash !== nextHash && history && history.replaceState) {
       history.replaceState(null, '', nextHash);
     }
@@ -9516,8 +10060,9 @@ function switchTab(tab){
     t.classList.toggle('active', t.getAttribute('data-tab') === tab);
   });
 
+  var subKey = (tab === 'campaigns' && campaignsSubLevel === 'ad') ? 'ads' : tab;
   var subEl = document.getElementById('headerSubtitle');
-  if (subEl && VIEW_SUBTITLES_[tab]) subEl.textContent = VIEW_SUBTITLES_[tab];
+  if (subEl && VIEW_SUBTITLES_[subKey]) subEl.textContent = VIEW_SUBTITLES_[subKey];
 
   var headerCenter = document.getElementById('headerCenterFilters');
   if (headerCenter) headerCenter.style.display = (tab === 'admin-users') ? 'none' : '';
@@ -9534,16 +10079,14 @@ function switchTab(tab){
   if (ovView) ovView.style.display = (tab === 'overview') ? 'block' : 'none';
   if (campView) campView.style.display = (tab === 'campaigns') ? 'block' : 'none';
   if (bdView) bdView.style.display = (tab === 'breakdown') ? 'block' : 'none';
-  if (adsView) adsView.style.display = (tab === 'ads') ? 'block' : 'none';
+  if (adsView) adsView.style.display = (tab === 'campaigns' && campaignsSubLevel === 'ad') ? 'block' : 'none';
   if (adminView) adminView.style.display = (tab === 'admin-users') ? 'block' : 'none';
 
   var archiveWrap = document.querySelector('.archive-popover-wrap');
   if (archiveWrap) archiveWrap.style.display = 'none';
 
   if (tab === 'campaigns') {
-    activeLevel = (campaignsSubLevel === 'adset') ? 'adset' : 'campaign';
-  } else if (tab === 'ads') {
-    activeLevel = 'ad';
+    activeLevel = (campaignsSubLevel === 'adset') ? 'adset' : (campaignsSubLevel === 'ad' ? 'ad' : 'campaign');
   } else {
     activeLevel = 'campaign';
   }
@@ -9553,7 +10096,7 @@ function switchTab(tab){
   if (tab === 'admin-users') {
     closeAllPopovers();
     loadAdminUsers();
-  } else if (tab === 'ads') {
+  } else if (tab === 'campaigns' && campaignsSubLevel === 'ad') {
     closeAllPopovers();
     loadAdsData();
   } else if (tab === 'campaigns' && campaignsSubLevel === 'adset') {
@@ -9596,11 +10139,18 @@ function switchTab(tab){
 }
 
 function updateCampaignDrilldownUI_(){
-  var isAdset = (activeTab === 'campaigns' && campaignsSubLevel === 'adset');
+  var sub = (activeTab === 'campaigns') ? campaignsSubLevel : 'campaign';
+  var isAdset = (sub === 'adset');
+  var isAd = (sub === 'ad');
 
   document.querySelectorAll('.level-seg-btn').forEach(function(btn){
-    btn.classList.toggle('active', btn.getAttribute('data-sub') === (isAdset ? 'adset' : 'campaign'));
+    btn.classList.toggle('active', btn.getAttribute('data-sub') === sub);
   });
+
+  var subContent = document.getElementById('campaignsSubContent');
+  var adsView = document.getElementById('adsView');
+  if (subContent) subContent.style.display = isAd ? 'none' : 'block';
+  if (adsView) adsView.style.display = (activeTab === 'campaigns' && isAd) ? 'block' : 'none';
 
   var campGrp = document.getElementById('adsetCampaignFilterGroup');
   var campPickerGrp = document.getElementById('campPickerGroup');
@@ -9619,8 +10169,8 @@ function updateCampaignDrilldownUI_(){
   var hasAdSetCamp = selAdSetCamps.length > 0;
   var campSummary = selAdSetCamps.length === 1 ? selAdSetCamps[0] : (selAdSetCamps.length > 1 ? (selAdSetCamps.length + ' chiến dịch đã chọn') : '');
 
-  if (campGrp) campGrp.style.display = isAdset ? 'flex' : 'none';
-  if (campPickerGrp) campPickerGrp.style.display = isAdset ? 'none' : 'flex';
+  if (campGrp) campGrp.style.display = 'none';
+  if (campPickerGrp) campPickerGrp.style.display = 'none';
   if (adsetNameGrp) adsetNameGrp.style.display = isAdset ? 'flex' : 'none';
   if (extraRow) extraRow.style.display = isAdset ? 'flex' : 'none';
   if (awb) awb.style.display = (isAdset && hasAdSetCamp) ? 'flex' : 'none';
@@ -9648,10 +10198,20 @@ function updateCampaignDrilldownUI_(){
 }
 
 function setCampaignsSubLevel(sub){
-  campaignsSubLevel = (sub === 'adset') ? 'adset' : 'campaign';
+  if (sub === 'ad') campaignsSubLevel = 'ad';
+  else if (sub === 'adset') campaignsSubLevel = 'adset';
+  else campaignsSubLevel = 'campaign';
   activeLevel = campaignsSubLevel;
+
+  var subEl = document.getElementById('headerSubtitle');
+  var subKey = (campaignsSubLevel === 'ad') ? 'ads' : 'campaigns';
+  if (subEl && VIEW_SUBTITLES_[subKey]) subEl.textContent = VIEW_SUBTITLES_[subKey];
+
   updateCampaignDrilldownUI_();
-  if (campaignsSubLevel === 'adset') {
+  if (campaignsSubLevel === 'ad') {
+    closeAllPopovers();
+    loadAdsData();
+  } else if (campaignsSubLevel === 'adset') {
     populateAdSetCampaigns();
     loadAdSetData();
   } else {
@@ -9668,6 +10228,8 @@ function setCampaignsSubLevel(sub){
 function clearAdSetCampaignFilter(){
   adsetCampaign = '';
   setMultiPickerValues('adsetCampPicker', []);
+  syncSharedPickerGroup_('adsetCampPicker', []);
+  savePersistedFilterState_();
   updateCampaignDrilldownUI_();
   loadAdSetData();
 }
@@ -9678,7 +10240,10 @@ function drillDownToAdSets(campaignName){
   campaignsSubLevel = 'adset';
   activeLevel = 'adset';
   setMultiPickerValues('adsetCampPicker', [campaignName]);
+  syncSharedPickerGroup_('adsetCampPicker', [campaignName]);
   setMultiPickerValues('adsetNamePicker', []);
+  syncSharedPickerGroup_('adsetNamePicker', []);
+  savePersistedFilterState_();
   if (activeTab !== 'campaigns') {
     switchTab('campaigns');
   } else {
@@ -9694,10 +10259,21 @@ function exitAdSetDrilldown(){
 }
 
 function drillDownToAds(campaignName, adSetName){
-  setMultiPickerValues('adsCampPicker', campaignName ? [campaignName] : []);
-  setMultiPickerValues('adsAdSetPicker', adSetName ? [adSetName] : []);
+  var camps = campaignName ? [campaignName] : [];
+  var adsets = adSetName ? [adSetName] : [];
+  setMultiPickerValues('adsCampPicker', camps);
+  syncSharedPickerGroup_('adsCampPicker', camps);
+  setMultiPickerValues('adsAdSetPicker', adsets);
+  syncSharedPickerGroup_('adsAdSetPicker', adsets);
   setMultiPickerValues('adsNamePicker', []);
-  switchTab('ads');
+  savePersistedFilterState_();
+  campaignsSubLevel = 'ad';
+  activeLevel = 'ad';
+  if (activeTab !== 'campaigns') {
+    switchTab('campaigns');
+  } else {
+    setCampaignsSubLevel('ad');
+  }
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -9850,8 +10426,10 @@ function DEMO_ADSET_AGEGENDER(){
 
 function adsetFilters(){
   var accs = getSelectedAccountIds();
-  var campNames = getMultiPickerValues('adsetCampPicker');
+  var campNames = getMultiPickerValues('globalCampPicker');
+  if (!campNames.length) campNames = getMultiPickerValues('adsetCampPicker');
   var adSetNames = getMultiPickerValues('adsetNamePicker');
+  var gSpendEl = document.getElementById('globalActiveSpendOnly');
   return {
     accountIds: accs,
     accountId: accs.length === 1 ? accs[0] : (accs.indexOf('ALL') !== -1 ? 'ALL' : (accs[0] || 'ALL')),
@@ -9861,7 +10439,11 @@ function adsetFilters(){
     adSetNames: adSetNames,
     search: '',
     roasMin: val('filterRoasMin'),
-    objective: val('filterObjective')
+    status: val('campStatusFilter'),
+    objective: val('globalObjectiveSelect') || val('filterObjective'),
+    activeSpendOnly: gSpendEl ? !!gSpendEl.checked : true,
+    isInitialLoad: false,
+    autoFallback: false
   };
 }
 
@@ -9888,6 +10470,16 @@ function populateAdSetCampaigns(){
   }
   var activeOnlyEl = document.getElementById('adsetActiveOnly');
   var filters = adsetFilters(); filters.activeOnly = !!(activeOnlyEl && activeOnlyEl.checked);
+  if (RAW_DATA.adset && RAW_DATA.adset.rows && RAW_DATA.adset.rows.length) {
+    var scoped = filterAdSetsInMemory_(RAW_DATA.adset, {
+      accountIds: filters.accountIds,
+      dateFrom: filters.dateFrom,
+      dateTo: filters.dateTo,
+      activeSpendOnly: filters.activeOnly || filters.activeSpendOnly
+    });
+    fill(scoped.campaignList || [], (scoped.campaignList || []).length);
+    return;
+  }
   if(isDemo()){
     var demoRes = DEMO_ADSET('', { accountIds: filters.accountIds, dateFrom: filters.dateFrom, dateTo: filters.dateTo });
     fill(demoRes.campaignList || [], (demoRes.campaignList || []).length);
@@ -10004,6 +10596,9 @@ function onAdSetData(res){
   }
   ADSET = res; if(!ADSET.summary) ADSET.summary = emptySummaryClient();
   STATE = ADSET;
+  if(res.allObjectives){
+    populateObjectives(res.allObjectives);
+  }
   if(res.adsetList){
     setMultiPickerItems('adsetNamePicker', res.adsetList);
   } else {
@@ -10158,9 +10753,11 @@ function DEMO_ADSET(campaign, filters){
 
 function adsFilters(){
   var accs = getSelectedAccountIds();
-  var campNames = getMultiPickerValues('adsCampPicker');
+  var campNames = getMultiPickerValues('globalCampPicker');
+  if (!campNames.length) campNames = getMultiPickerValues('adsCampPicker');
   var adSetNames = getMultiPickerValues('adsAdSetPicker');
   var adNames = getMultiPickerValues('adsNamePicker');
+  var gSpendEl = document.getElementById('globalActiveSpendOnly');
   return {
     accountIds: accs,
     accountId: accs.length === 1 ? accs[0] : (accs.indexOf('ALL') !== -1 ? 'ALL' : (accs[0] || 'ALL')),
@@ -10172,20 +10769,26 @@ function adsFilters(){
     adSetName: adSetNames.length === 1 ? adSetNames[0] : '',
     adNames: adNames,
     creativeType: val('adsCreativeType'),
+    status: val('adsStatusFilter'),
+    objective: val('globalObjectiveSelect') || val('adsObjective') || val('filterObjective'),
     search: '',
-    activeOnly: !!document.getElementById('adsActiveOnly').checked,
+    activeOnly: gSpendEl ? !!gSpendEl.checked : true,
     winnersOnly: !!document.getElementById('adsWinnersOnly').checked,
     sort: val('adsSort') || 'roas'
   };
 }
 
 function resetAdsFilters(){
-  ['adsDateFrom','adsDateTo','adsCreativeType'].forEach(function(id){
+  ['adsDateFrom','adsDateTo','adsCreativeType','adsStatusFilter'].forEach(function(id){
     var el = document.getElementById(id); if(el) el.value = '';
   });
+  syncObjectiveSelects_('');
   setMultiPickerValues('adsCampPicker', []);
+  syncSharedPickerGroup_('adsCampPicker', []);
   setMultiPickerValues('adsAdSetPicker', []);
+  syncSharedPickerGroup_('adsAdSetPicker', []);
   setMultiPickerValues('adsNamePicker', []);
+  savePersistedFilterState_();
   var chk1 = document.getElementById('adsActiveOnly'); if(chk1) chk1.checked = false;
   var chk2 = document.getElementById('adsWinnersOnly'); if(chk2) chk2.checked = false;
   var srt = document.getElementById('adsSort'); if(srt) srt.value = 'roas';
@@ -10195,17 +10798,19 @@ function resetAdsFilters(){
 function loadAdsData(forceServer){
   if(!isAuthenticated_()) return;
   var filters = adsFilters();
+  var curDateKey = (filters.dateFrom || '') + '|' + (filters.dateTo || '');
 
-  if (!forceServer && RAW_DATA.ads && RAW_DATA.ads.ads && RAW_DATA.ads.ads.length) {
+  if (!forceServer && RAW_DATA.ads && RAW_DATA.ads.ads && RAW_DATA.ads.ads.length && RAW_DATA.ads._dateKey === curDateKey) {
     var instant = filterAdsInMemory_(RAW_DATA.ads, filters);
     onAdsData(instant);
     updateCacheStatusBadge_('0.01s (RAM)', 'cached');
     return;
   }
 
-  if (!forceServer && !RAW_DATA.ads) {
+  if (!forceServer && (!RAW_DATA.ads || RAW_DATA.ads._dateKey !== curDateKey)) {
     if (isDemo()) {
-      var d = DEMO_ADS({});
+      var d = DEMO_ADS(filters);
+      d._dateKey = curDateKey;
       RAW_DATA.ads = d;
       onAdsData(filterAdsInMemory_(d, filters));
       return;
@@ -10213,7 +10818,7 @@ function loadAdsData(forceServer){
     showFilterStatus_('adsFilterStatus', 'Đang nạp Mẫu QC…');
     var dispatchedServer = false;
     var fallbackTimer = setTimeout(function() {
-      if (!dispatchedServer && !RAW_DATA.ads) {
+      if (!dispatchedServer && (!RAW_DATA.ads || RAW_DATA.ads._dateKey !== curDateKey)) {
         dispatchedServer = true;
         syncAdsDatasetFromServer_(false);
       }
@@ -10221,7 +10826,7 @@ function loadAdsData(forceServer){
 
     MetaAdsDB.get('ads_raw_v1').then(function(cached) {
       if (dispatchedServer) {
-        if (cached && cached.ads && cached.ads.length && !RAW_DATA.ads) {
+        if (cached && cached.ads && cached.ads.length && cached._dateKey === curDateKey && (!RAW_DATA.ads || RAW_DATA.ads._dateKey !== curDateKey)) {
           RAW_DATA.ads = cached;
           onAdsData(filterAdsInMemory_(RAW_DATA.ads, filters));
         }
@@ -10229,7 +10834,7 @@ function loadAdsData(forceServer){
       }
       clearTimeout(fallbackTimer);
       dispatchedServer = true;
-      if (cached && cached.ads && cached.ads.length) {
+      if (cached && cached.ads && cached.ads.length && cached._dateKey === curDateKey) {
         RAW_DATA.ads = cached;
         var instant = filterAdsInMemory_(RAW_DATA.ads, filters);
         onAdsData(instant);
@@ -10255,35 +10860,45 @@ function loadAdsData(forceServer){
 
 function syncAdsDatasetFromServer_(isManualRefresh, onComplete) {
   var reqId = ++adsReqSeq_;
+  var reqFilters = adsFilters();
+  var reqDateKey = (reqFilters.dateFrom || '') + '|' + (reqFilters.dateTo || '');
   if (isManualRefresh) {
     showFilterStatus_('adsFilterStatus', 'Đang đồng bộ Mẫu QC…');
     updateCacheStatusBadge_('Đang đồng bộ…', 'syncing');
   }
   if (isDemo()) {
     setTimeout(function() {
-      var d = DEMO_ADS({});
+      var d = DEMO_ADS(reqFilters);
+      d._dateKey = reqDateKey;
       RAW_DATA.ads = d;
       onAdsData(filterAdsInMemory_(d, adsFilters()));
       if (onComplete) onComplete();
     }, 150);
     return;
   }
-  gasRun_('getAdData', [{}, getSessionToken_()], function(res){
+  var serverFilter = {
+    dateFrom: reqFilters.dateFrom || '',
+    dateTo: reqFilters.dateTo || '',
+    isInitialLoad: false,
+    autoFallback: false
+  };
+  gasRun_('getAdData', [serverFilter, getSessionToken_()], function(res){
     if (reqId !== adsReqSeq_) return;
-    if (res && res.ads && res.ads.length) {
+    if (res && !res.error) {
       res.savedAt = Date.now();
+      res._dateKey = reqDateKey;
       RAW_DATA.ads = res;
       MetaAdsDB.set('ads_raw_v1', res);
       var instant = filterAdsInMemory_(RAW_DATA.ads, adsFilters());
       onAdsData(instant);
       updateCacheStatusBadge_('0.01s (RAM)', 'cached');
     } else {
-      if (reqId === adsReqSeq_ && !RAW_DATA.ads) onAdsData(res || { ads:[] });
+      if (reqId === adsReqSeq_ && (!RAW_DATA.ads || RAW_DATA.ads._dateKey !== reqDateKey)) onAdsData(res || { ads:[] });
     }
     if (onComplete) onComplete();
   }, function(err){
     if (reqId === adsReqSeq_) {
-      if (!RAW_DATA.ads) onAdsData({ ads:[], error:(err&&err.message)||String(err) });
+      if (!RAW_DATA.ads || RAW_DATA.ads._dateKey !== reqDateKey) onAdsData({ ads:[], error:(err&&err.message)||String(err) });
     }
     if (onComplete) onComplete();
   });
@@ -10296,7 +10911,13 @@ function onAdsData(res){
     syncAccountsFromServer_(res.accounts, null);
   }
   ADS = res; if(!ADS.summary) ADS.summary = emptySummaryClient();
+  if(res.allObjectives){
+    populateObjectives(res.allObjectives);
+  }
 
+  if(res.campaignList && res.campaignList.length){
+    setMultiPickerItems('globalCampPicker', res.campaignList);
+  }
   setMultiPickerItems('adsCampPicker', res.campaignList || []);
   setMultiPickerItems('adsAdSetPicker', (res.adsetMeta && res.adsetMeta.length) ? res.adsetMeta : (res.adsetList || []));
   if(res.adNameList){
@@ -10516,7 +11137,7 @@ function onData(res){
   if(activeLevel === 'campaign'){
     STATE = CAMP;
     renderBanners();
-    populateObjectives();
+    populateObjectives(CAMP && CAMP.allObjectives);
     populateReportCampaigns_();
     renderNarrativeSummary();
     renderAccountAllocation();
@@ -10535,6 +11156,11 @@ function distinctNamesFromRows_(rows){
 
 function refreshActive(force){
   if(!isAuthenticated_()) return;
+  try {
+    if (force && typeof MetaAdsDB !== 'undefined' && MetaAdsDB.clear) {
+      MetaAdsDB.clear();
+    }
+  } catch (e) {}
   var btn = document.getElementById('headerRefreshBtn');
   if(btn) {
     btn.disabled = true;
@@ -10552,7 +11178,7 @@ function refreshActive(force){
   if(activeTab === 'admin-users'){
     loadAdminUsers();
     doneResetBtn();
-  } else if(activeTab === 'ads'){
+  } else if(activeTab === 'ads' || (activeTab === 'campaigns' && campaignsSubLevel === 'ad')){
     syncAdsDatasetFromServer_(true, doneResetBtn);
   } else if(activeTab === 'campaigns' && campaignsSubLevel === 'adset'){
     syncAdSetDatasetFromServer_(true, doneResetBtn);
@@ -10631,7 +11257,8 @@ function switchToAvailableDates(minDate, maxDate) {
   var maxTs = tsOf(maxDate);
   var minTs = tsOf(minDate);
   var fromTs = Math.max(minTs, maxTs - 6 * 86400000);
-  currentRange.from = ymd(new Date(fromTs));
+  hasUserSelectedDateRange_ = true;
+  currentRange.from = ymdUTC_(new Date(fromTs));
   currentRange.to = maxDate;
   currentRange.preset = 'custom';
   tempRange.from = currentRange.from;
@@ -11363,13 +11990,15 @@ function demoAccountShareFactor_(accountIds) {
 
 function runPresetBreakdown_(dim){
   if(!isAuthenticated_()) return;
+  var repCamps = (typeof getMultiPickerValues === 'function') ? getMultiPickerValues('reportCampPicker') : [];
   var cfg = {
     accountIds: getSelectedAccountIds(),
     breakdowns: [dim],
     dateFrom: val('reportDateFrom') || currentRange.from || val('headerDateFrom'),
     dateTo: val('reportDateTo') || currentRange.to || val('headerDateTo'),
     region: '',
-    campaignName: '',
+    campaignNames: repCamps,
+    campaignName: repCamps.length === 1 ? repCamps[0] : '',
     metrics: reportMetricSel.slice()
   };
   var bz = document.getElementById('reportBannerZone');
@@ -12113,8 +12742,10 @@ function enterDashboardAfterLogin_(user, token) {
   }
 
   CAMP = null; ADSET = null; ADS = null; DATA_MAX_TS = NaN;
+  hasUserSelectedDateRange_ = false;
   lastLoadedFilterKey_ = { campaign: '', adset: '', ads: '', breakdown: '' };
   ADMIN_STATE = { users: [], allAccounts: [], loading: false, error: '' };
+  restorePersistedFilterState_();
 
   var overlay = document.getElementById('authOverlay');
   var shell = document.getElementById('appShell');
@@ -12138,7 +12769,7 @@ function enterDashboardAfterLogin_(user, token) {
 
   switchTab(initialTab);
   if (initialTab !== 'overview' && initialTab !== 'campaigns' && initialTab !== 'breakdown') {
-    loadData(readFilters());
+    loadData(readFilters({ isInitialLoad: true }));
   }
   loadFreshness();
 
@@ -12909,6 +13540,42 @@ function adminTriggerBackfill(days, pipeline, force) {
   });
 }
 
+function adminContinueBackfillJobNow() {
+  if (!isAuthenticated_()) return;
+  var btn = document.getElementById('btnAdminContinueBackfill');
+  var originalHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Đang chạy ca…';
+  }
+  if (isDemo()) {
+    setTimeout(function() {
+      if (btn) { btn.disabled = false; btn.innerHTML = originalHtml; }
+      showToast('Đã mô phỏng chạy tiếp 1 ca (Demo).');
+    }, 400);
+    return;
+  }
+  gasRun_('adminContinueBackfillNow', [getSessionToken_()], function(res) {
+    if (btn) { btn.disabled = false; btn.innerHTML = originalHtml; }
+    if (res && res.ok) {
+      var r = res.result || {};
+      if (r.locked) {
+        showToast('Trigger ngầm đang chạy, đợi vài giây rồi bấm Làm mới!');
+      } else if (r.completed) {
+        showToast('🎉 Đã hoàn tất toàn bộ tiến trình Backfill!');
+      } else {
+        showToast('✅ Đã chạy xong 1 ca (' + (r.completedSteps || 0) + '/' + (r.totalSteps || 0) + ' bước, ' + (r.rowsCount || 0) + ' dòng).');
+      }
+      adminCheckBackfillStatus();
+    } else {
+      showToast('Lỗi: ' + ((res && res.error) || 'Không thể chạy tiếp.'));
+    }
+  }, function(err) {
+    if (btn) { btn.disabled = false; btn.innerHTML = originalHtml; }
+    showToast('Lỗi kết nối: ' + ((err && err.message) || String(err)));
+  });
+}
+
 function adminCancelBackfillJobPrompt() {
   if (!isAuthenticated_()) return;
   if (!confirm('Bạn có chắc chắn muốn HỦY tiến trình Backfill đang chạy ngầm và dọn sạch các trigger nối ca không?')) {
@@ -12969,7 +13636,10 @@ function renderBackfillProgressBanner_(st) {
   var pctEl = document.getElementById('backfillBannerPct');
   if (pctEl) pctEl.textContent = pct + '%';
   var stepEl = document.getElementById('backfillBannerStep');
-  if (stepEl) stepEl.textContent = (st.completedAccountsSteps || 0) + ' / ' + (st.totalAccountSteps || 0) + ' bước tài khoản';
+  if (stepEl) {
+    var baseStep = (st.completedAccountsSteps || 0) + ' / ' + (st.totalAccountSteps || 0) + ' bước tài khoản';
+    stepEl.textContent = st.lastNote ? (baseStep + ' — ' + st.lastNote) : baseStep;
+  }
   var rowsEl = document.getElementById('backfillBannerRows');
   if (rowsEl) rowsEl.textContent = (st.rowsWritten ? st.rowsWritten.toLocaleString() : '0') + ' dòng đã ghi';
   var timeEl = document.getElementById('backfillBannerTime');
@@ -13177,6 +13847,7 @@ document.addEventListener('DOMContentLoaded', function(){
       }
       if (fVal) currentRange.from = fVal;
       if (tVal) currentRange.to = tVal;
+      hasUserSelectedDateRange_ = true;
       currentRange.preset = 'custom';
       tempRange.from = currentRange.from;
       tempRange.to = currentRange.to;

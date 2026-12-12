@@ -1,0 +1,72 @@
+name: Meta Ads ETL Sync
+
+on:
+  schedule:
+    # 18:00 UTC = 01:00 AM GMT+7 (giờ Việt Nam) mỗi ngày
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Chế độ chạy (daily = 7 ngày gần nhất, backfill = kéo dài ngày)'
+        required: true
+        default: 'daily'
+        type: choice
+        options:
+          - daily
+          - backfill
+      days:
+        description: 'Số ngày lùi lại (nếu để trống since/until)'
+        required: false
+        default: '90'
+        type: string
+      since:
+        description: 'Từ ngày YYYY-MM-DD (tùy chọn, ưu tiên hơn days)'
+        required: false
+        default: ''
+        type: string
+      until:
+        description: 'Đến ngày YYYY-MM-DD (mặc định là hôm qua giờ VN)'
+        required: false
+        default: ''
+        type: string
+      tiers:
+        description: 'Các tầng cần chạy (vd: campaign,adset,ad hoặc chỉ adset)'
+        required: true
+        default: 'campaign,adset,ad'
+        type: string
+
+concurrency:
+  group: meta-ads-etl-sync
+  cancel-in-progress: false
+
+jobs:
+  run-etl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run Meta Ads ETL
+        env:
+          META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          MODE="${{ github.event.inputs.mode || 'daily' }}"
+          TIERS="${{ github.event.inputs.tiers || 'campaign,adset,ad' }}"
+          CMD="node etl/sync.js --mode $MODE --tiers $TIERS"
+          if [ -n "${{ github.event.inputs.since }}" ]; then
+            CMD="$CMD --since ${{ github.event.inputs.since }}"
+          elif [ "$MODE" = "backfill" ] && [ -n "${{ github.event.inputs.days }}" ]; then
+            CMD="$CMD --days ${{ github.event.inputs.days }}"
+          fi
+          if [ -n "${{ github.event.inputs.until }}" ]; then
+            CMD="$CMD --until ${{ github.event.inputs.until }}"
+          fi
+          echo "Executing: $CMD"
+          $CMD

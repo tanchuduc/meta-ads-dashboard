@@ -114,7 +114,7 @@ function fetchCampaignSettings(accountId) {
   var actId = accountId || (AD_ACCOUNTS[0] ? AD_ACCOUNTS[0].id : '');
   var map = {};
   var nextUrl = 'https://graph.facebook.com/v18.0/' + actId +
-    '/campaigns?fields=id,name,objective,bid_strategy,daily_budget&limit=200';
+    '/campaigns?fields=id,name,objective,bid_strategy,daily_budget,effective_status&limit=200';
   var guard = 0;
 
   try {
@@ -141,7 +141,8 @@ function fetchCampaignSettings(accountId) {
           bidStrategy: c.bid_strategy || '',
           bid_strategy: c.bid_strategy || '',
           dailyBudget: daily,
-          daily_budget: daily
+          daily_budget: daily,
+          effectiveStatus: c.effective_status || ''
         };
       });
       nextUrl = (data.paging && data.paging.next) ? data.paging.next : null;
@@ -163,15 +164,44 @@ function syncDataCore() {
   var t0 = Date.now();
   Logger.log('1/3: Đang đồng bộ Campaign...');
   if (typeof importDataFromJSON === 'function') importDataFromJSON();
+  if (typeof importCampaignStatus === 'function') {
+    try { importCampaignStatus(); } catch (csErr) { Logger.log('importCampaignStatus warn: ' + csErr.message); }
+  }
 
   Logger.log('2/3: Đang đồng bộ Ad Set...');
   if (typeof importAdSetData === 'function') importAdSetData();
+  if (typeof importAdSetStatus === 'function') {
+    try { importAdSetStatus(); } catch (asErr) { Logger.log('importAdSetStatus warn: ' + asErr.message); }
+  }
 
   Logger.log('3/3: Đang đồng bộ Ad...');
-  if (typeof importAdDataWithBudget_ === 'function') importAdDataWithBudget_(t0 + 290000);
+  var adRes = null;
+  var adBudgetMs = Math.min(t0 + 240000, Date.now() + 45000);
+  if (typeof importAdDataWithBudget_ === 'function') adRes = importAdDataWithBudget_(adBudgetMs);
   else if (typeof importAdData === 'function') importAdData();
 
+  var adQueued = false;
+  if (adRes && !adRes.ok && typeof runAsyncBackfillJob_ === 'function') {
+    try {
+      var daysBack = (typeof LOOKBACK_DAYS === 'number' && LOOKBACK_DAYS > 0) ? LOOKBACK_DAYS : 7;
+      var qRes = runAsyncBackfillJob_({
+        pipelines: ['ad'],
+        since: getDateNDaysAgo_(daysBack),
+        until: getYesterday(),
+        autoResume: true,
+        fastKickoff: true
+      });
+      if (qRes && qRes.ok) {
+        adQueued = true;
+        Logger.log('⏳ Tầng Ad chạm giới hạn thời gian — đã tự động kích hoạt Async Backfill 7 ngày cho tầng Ad chạy nối ca ngầm!');
+      }
+    } catch (qErr) {
+      Logger.log('⚠️ Không thể tự kích hoạt Async Backfill cho tầng Ad: ' + (qErr && qErr.message ? qErr.message : String(qErr)));
+    }
+  }
+
   Logger.log('===> HOÀN TẤT ĐỒNG BỘ DỮ LIỆU CỐT LÕI (Campaign, Ad Set, Ad)!');
+  return { ok: true, adQueued: adQueued, adResult: adRes };
 }
 
 /**
@@ -222,7 +252,7 @@ function syncTatCaDuLieu() {
  * HÀM 1-CLICK CÀI ĐẶT 5 TIME-DRIVEN TRIGGERS TỰ ĐỘNG BAN ĐÊM (GMT+7)
  * =========================================================================
  * Đảm bảo hệ thống tự thức dậy kéo dữ liệu từ Meta Ads mỗi đêm hoàn toàn tự động:
- *   - 1:00 AM -> copyDataOnceADay   (Campaign - rolling 7 ngày)
+ *   - 1:00 AM -> importDataFromJSON (Campaign - kéo API rolling 7 ngày & copy sang data - by day)
  *   - 2:00 AM -> importAdSetData    (Ad Set)
  *   - 3:00 AM -> importAdData       (Ad)
  *   - 4:00 AM -> importAdCreatives  (Creative thumbnail cache)
@@ -231,8 +261,16 @@ function syncTatCaDuLieu() {
  */
 function setupDailyAutoTriggers() {
   var triggers = ScriptApp.getProjectTriggers();
-  var targetHandlers = [
+  var cleanupHandlers = [
     'copyDataOnceADay',
+    'importDataFromJSON',
+    'importAdSetData',
+    'importAdData',
+    'importAdCreatives',
+    'importBreakdownData'
+  ];
+  var targetHandlers = [
+    'importDataFromJSON',
     'importAdSetData',
     'importAdData',
     'importAdCreatives',
@@ -242,13 +280,13 @@ function setupDailyAutoTriggers() {
   var deletedCount = 0;
   for (var i = 0; i < triggers.length; i++) {
     var fn = triggers[i].getHandlerFunction();
-    if (targetHandlers.indexOf(fn) !== -1) {
+    if (cleanupHandlers.indexOf(fn) !== -1) {
       ScriptApp.deleteTrigger(triggers[i]);
       deletedCount++;
     }
   }
 
-  ScriptApp.newTrigger('copyDataOnceADay').timeBased().everyDays(1).atHour(1).create();
+  ScriptApp.newTrigger('importDataFromJSON').timeBased().everyDays(1).atHour(1).create();
   ScriptApp.newTrigger('importAdSetData').timeBased().everyDays(1).atHour(2).create();
   ScriptApp.newTrigger('importAdData').timeBased().everyDays(1).atHour(3).create();
   ScriptApp.newTrigger('importAdCreatives').timeBased().everyDays(1).atHour(4).create();
@@ -271,6 +309,7 @@ function removeDailyAutoTriggers() {
   var triggers = ScriptApp.getProjectTriggers();
   var targetHandlers = [
     'copyDataOnceADay',
+    'importDataFromJSON',
     'importAdSetData',
     'importAdData',
     'importAdCreatives',
@@ -294,7 +333,7 @@ function removeDailyAutoTriggers() {
 function getDailyAutoTriggersStatus() {
   var triggers = ScriptApp.getProjectTriggers();
   var targetHandlers = {
-    'copyDataOnceADay': false,
+    'importDataFromJSON': false,
     'importAdSetData': false,
     'importAdData': false,
     'importAdCreatives': false,
@@ -318,5 +357,49 @@ function getDailyAutoTriggersStatus() {
     missingCount: missingList.length,
     allInstalled: missingList.length === 0
   };
+}
+
+/**
+ * Snapshot trạng thái hiện tại (ACTIVE / PAUSED / ...) của toàn bộ Campaign trên 7 TKQC
+ * Lưu vào tab "campaign_status" trong Campaign Spreadsheet.
+ */
+function importCampaignStatus() {
+  var ss = (typeof getCampaignSpreadsheet_ === 'function') ? getCampaignSpreadsheet_() : SpreadsheetApp.openById(getCampaignSheetId_());
+  var sheetName = 'campaign_status';
+  var sheet = ss.getSheetByName(sheetName);
+  if (!sheet) sheet = ss.insertSheet(sheetName);
+
+  var headers = ['Account ID', 'Account Name', 'Campaign Name', 'Effective Status', 'Last Updated'];
+  if (typeof ensureColumns_ === 'function') ensureColumns_(sheet, headers.length);
+  var first = sheet.getRange(1, 1, 1, headers.length).getValues()[0];
+  if (first.every(function (c) { return String(c).trim() === ''; }) || String(first[3] || '').trim() !== 'Effective Status') {
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+  }
+
+  var accounts = (typeof AD_ACCOUNTS !== 'undefined' && AD_ACCOUNTS.length) ? AD_ACCOUNTS : [{ id: ACCOUNT_ID, name: 'Default' }];
+  var now = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
+  var rows = [];
+
+  accounts.forEach(function (acc) {
+    var settings = fetchCampaignSettings(acc.id);
+    Object.keys(settings).forEach(function (campName) {
+      var st = settings[campName] || {};
+      rows.push([
+        acc.id,
+        acc.name || acc.shortName || '',
+        campName,
+        st.effectiveStatus || '',
+        now
+      ]);
+    });
+  });
+
+  var lastRow = sheet.getLastRow();
+  if (lastRow > 1) sheet.getRange(2, 1, lastRow - 1, headers.length).clearContent();
+  if (rows.length) {
+    sheet.getRange(2, 1, rows.length, rows[0].length).setValues(rows);
+  }
+  Logger.log('importCampaignStatus: snapshotted ' + rows.length + ' campaigns at ' + now);
+  return rows.length;
 }
 

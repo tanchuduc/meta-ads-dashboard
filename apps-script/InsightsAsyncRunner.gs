@@ -134,6 +134,7 @@ function getBackfillPipelineAdapter_(pipeline, breakdownType) {
           level: 'campaign',
           time_increment: '1',
           include_archived: 'true',
+          filtering: JSON.stringify([{ field: 'impressions', operator: 'GREATER_THAN', value: '0' }]),
           fields: INSIGHT_FIELDS_,
           time_range: JSON.stringify({ since: sinceStr, until: untilStr })
         };
@@ -173,6 +174,7 @@ function getBackfillPipelineAdapter_(pipeline, breakdownType) {
           level: 'adset',
           time_increment: '1',
           include_archived: 'true',
+          filtering: JSON.stringify([{ field: 'impressions', operator: 'GREATER_THAN', value: '0' }]),
           fields: 'adset_name,' + INSIGHT_FIELDS_,
           time_range: JSON.stringify({ since: sinceStr, until: untilStr })
         };
@@ -207,6 +209,7 @@ function getBackfillPipelineAdapter_(pipeline, breakdownType) {
           level: 'campaign',
           time_increment: '1',
           include_archived: 'true',
+          filtering: JSON.stringify([{ field: 'impressions', operator: 'GREATER_THAN', value: '0' }]),
           breakdowns: cfg.breakdowns,
           fields: 'campaign_name,spend,impressions,clicks,reach,ctr,inline_link_clicks,date_start,actions,action_values,video_p100_watched_actions',
           time_range: JSON.stringify({ since: sinceStr, until: untilStr })
@@ -260,6 +263,7 @@ function getBackfillPipelineAdapter_(pipeline, breakdownType) {
           level: 'ad',
           time_increment: '1',
           include_archived: 'true',
+          filtering: JSON.stringify([{ field: 'impressions', operator: 'GREATER_THAN', value: '0' }]),
           fields: 'ad_id,ad_name,adset_name,' + INSIGHT_FIELDS_,
           time_range: JSON.stringify({ since: sinceStr, until: untilStr })
         };
@@ -467,10 +471,19 @@ function cleanupAsyncBackfillTriggers_() {
 function scheduleAsyncBackfillTrigger_(delayMs) {
   cleanupAsyncBackfillTriggers_();
   try {
-    ScriptApp.newTrigger(ASYNC_BACKFILL_TRIGGER_HANDLER_)
-      .timeBased()
-      .after(Math.max(15000, delayMs || ASYNC_BACKFILL_RESUME_DELAY_MS_))
-      .create();
+    var ms = Math.max(15000, delayMs || ASYNC_BACKFILL_RESUME_DELAY_MS_);
+    if (ms <= 60000) {
+      // everyMinutes(1) chạy đều đặn mỗi 1 phút thay vì .after() dễ bị GAS hoãn 5-15 phút
+      ScriptApp.newTrigger(ASYNC_BACKFILL_TRIGGER_HANDLER_)
+        .timeBased()
+        .everyMinutes(1)
+        .create();
+    } else {
+      ScriptApp.newTrigger(ASYNC_BACKFILL_TRIGGER_HANDLER_)
+        .timeBased()
+        .after(ms)
+        .create();
+    }
     return { ok: true };
   } catch (e) {
     Logger.log('⚠️ Không thể tự tạo trigger nối ca (' + e.message + '). Vui lòng chạy thủ công hàm continueAsyncBackfillJob() để tiếp tục.');
@@ -646,9 +659,9 @@ function runAsyncBackfillJob_(jobConfig) {
     Logger.log('🚀 Bắt đầu Async Backfill [' + pipelines.join(' → ') + '] ' + sinceStr + '..' + untilStr +
       ' (tổng ' + totalAccountSteps + ' bước trên ' + accounts.length + ' tài khoản). FastKickoff=' + !!jobConfig.fastKickoff);
 
-    // Nếu là fastKickoff từ Web App, chỉ chạy tối đa 12 giây để khởi tạo bước đầu rồi phản hồi ngay cho UI
+    // Nếu là fastKickoff từ Web App, chạy tối đa 25 giây để hoàn thành ngay bước đầu rồi phản hồi cho UI
     var deadline = jobConfig.fastKickoff
-      ? (Date.now() + 12000)
+      ? (Date.now() + 25000)
       : (jobConfig.deadlineMs || (Date.now() + ASYNC_BACKFILL_SOFT_BUDGET_MS_));
 
     return executeAsyncBackfillBatch_(state, deadline);
@@ -660,7 +673,7 @@ function runAsyncBackfillJob_(jobConfig) {
 /**
  * Callback cho Trigger nối ca tự động (và cũng có thể bấm chạy thủ công từ Editor để tiếp tục).
  */
-function continueAsyncBackfillJob() {
+function continueAsyncBackfillJob(budgetMs) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) {
     Logger.log('continueAsyncBackfillJob: một phiên backfill khác đang chạy.');
@@ -676,7 +689,8 @@ function continueAsyncBackfillJob() {
       return { ok: true, completed: true, idle: true };
     }
     var state = JSON.parse(raw);
-    return executeAsyncBackfillBatch_(state, Date.now() + ASYNC_BACKFILL_SOFT_BUDGET_MS_);
+    var useBudget = (typeof budgetMs === 'number' && budgetMs > 5000) ? budgetMs : ASYNC_BACKFILL_SOFT_BUDGET_MS_;
+    return executeAsyncBackfillBatch_(state, Date.now() + useBudget);
   } finally {
     try { lock.releaseLock(); } catch (e) {}
   }
@@ -698,6 +712,8 @@ function executeAsyncBackfillBatch_(state, deadlineMs) {
     flushAsyncBackfillBuffer_(pendingBuffer);
     pendingBuffer = [];
     bufferedRowsCount = 0;
+    state.updatedAt = Date.now();
+    try { props.setProperty(ASYNC_BACKFILL_STATE_PROP_, JSON.stringify(state)); } catch (e) {}
   };
 
   try {
@@ -715,13 +731,18 @@ function executeAsyncBackfillBatch_(state, deadlineMs) {
       var adapter = getBackfillPipelineAdapter_(state.pipeline, bType);
       if (adapter.freshnessKey) lastFreshnessKey = adapter.freshnessKey;
       var params = adapter.buildParams(seg.s, seg.u);
+      state.lastNote = 'Đang xử lý ' + (acc.shortName || acc.name) + ' (' + seg.s + ' → ' + seg.u + ')';
 
       // Bước 1: Tạo Async Report Job nếu chưa có activeRunId
       if (!state.activeRunId) {
         var createRes = createMetaAsyncInsightJob_(acc.id, params, deadlineMs);
-        if (createRes.timedOut) break;
+        if (createRes.timedOut) {
+          state.lastNote = 'Chạm giới hạn thời gian khi tạo job cho ' + (acc.shortName || acc.name);
+          break;
+        }
         if (createRes.rateLimited) {
           rateLimitedPause = true;
+          state.lastNote = 'Tạm nghỉ 5 phút do Meta rate-limit (80004/613) tại ' + (acc.shortName || acc.name);
           Logger.log('⏸️ Meta rate-limit (80004/613) tại ' + acc.name + ' (' + seg.s + '..' + seg.u + ') — tạm nghỉ 5 phút rồi tự chạy tiếp.');
           break;
         }
@@ -818,7 +839,7 @@ function executeAsyncBackfillBatch_(state, deadlineMs) {
           continue;
         }
 
-        var syncSettings = adapter.getSettings(acc.id, settingsCache);
+        var syncSettings = (syncRes.items && syncRes.items.length) ? adapter.getSettings(acc.id, settingsCache) : {};
         var syncRows = syncRes.items.map(function (it) { return adapter.buildRow(it, syncSettings, acc); });
         pendingBuffer.push({
           pipeline: state.pipeline,
@@ -843,6 +864,11 @@ function executeAsyncBackfillBatch_(state, deadlineMs) {
 
       if (!jobReady) {
         // Chạm soft deadline trong lúc Meta đang chạy ngầm -> giữ nguyên state.activeRunId để ca sau lấy ngay kết quả
+        if (rateLimitedPause) {
+          state.lastNote = 'Tạm nghỉ 5 phút do Meta rate-limit khi kiểm tra report (' + (acc.shortName || acc.name) + ')';
+        } else {
+          state.lastNote = 'Đang chờ Meta hoàn tất Async Report (' + (acc.shortName || acc.name) + ', ' + seg.s + '..' + seg.u + ')';
+        }
         break;
       }
 
@@ -850,10 +876,12 @@ function executeAsyncBackfillBatch_(state, deadlineMs) {
       var pagesRes = fetchMetaAsyncInsightPages_(state.activeRunId, ASYNC_BACKFILL_PAGE_LIMIT_, deadlineMs);
       if (pagesRes.timedOut) {
         // Giữ nguyên state.activeRunId (đã completed trên Meta) để ca sau đọc lại trong vài giây
+        state.lastNote = 'Đang tải dở trang kết quả của ' + (acc.shortName || acc.name) + ', sẽ đọc tiếp ở ca sau';
         break;
       }
       if (pagesRes.rateLimited) {
         rateLimitedPause = true;
+        state.lastNote = 'Tạm nghỉ 5 phút do Meta rate-limit khi tải dữ liệu (' + (acc.shortName || acc.name) + ')';
         break;
       }
       if (pagesRes.overload && asyncDiffDaysInclusive_(seg.s, seg.u) > 1) {
@@ -876,7 +904,7 @@ function executeAsyncBackfillBatch_(state, deadlineMs) {
         continue;
       }
 
-      var accSettings = adapter.getSettings(acc.id, settingsCache);
+      var accSettings = (pagesRes.items && pagesRes.items.length) ? adapter.getSettings(acc.id, settingsCache) : {};
       var builtRows = pagesRes.items.map(function (it) { return adapter.buildRow(it, accSettings, acc); });
 
       pendingBuffer.push({
@@ -969,6 +997,10 @@ function executeAsyncBackfillBatch_(state, deadlineMs) {
   props.setProperty(ASYNC_BACKFILL_STATE_PROP_, JSON.stringify(state));
 
   var sched = state.autoResume ? scheduleAsyncBackfillTrigger_(delayMs) : { ok: false };
+  if (state.autoResume && !sched.ok && sched.error) {
+    state.lastNote = '⚠️ Lỗi tạo trigger tự động: ' + sched.error + ' — Hãy bấm "Chạy tiếp ngay"';
+    try { props.setProperty(ASYNC_BACKFILL_STATE_PROP_, JSON.stringify(state)); } catch (e) {}
+  }
   var currentLabel = state.pipelines
     ? (state.pipeline + ' [' + (state.pIdx + 1) + '/' + state.pipelines.length + ' tầng]')
     : state.pipeline;

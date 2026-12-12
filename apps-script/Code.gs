@@ -127,8 +127,25 @@ function findHeaderRow_(range) {
 // ── VALUE HELPERS ─────────────────────────────────────────────────────────────
 function toNumber(v) {
   if (v === '' || v == null) return 0;
-  if (typeof v === 'number') return v;
-  const n = parseFloat(String(v).replace(/[^0-9.\-]/g, ''));
+  if (typeof v === 'number') return isNaN(v) ? 0 : v;
+  var s = String(v).trim().replace(/[^0-9.,\-]/g, '');
+  if (!s) return 0;
+  if (s.indexOf(',') !== -1 && s.indexOf('.') !== -1) {
+    // Both separators present: whichever appears last is the decimal separator
+    if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
+      s = s.replace(/\./g, '').replace(',', '.');
+    } else {
+      s = s.replace(/,/g, '');
+    }
+  } else if (s.indexOf(',') !== -1) {
+    // Only comma: if 3 digits after comma and >= 2 groups or looks like thousands, strip; otherwise decimal
+    if (/^\-?\d{1,3}(,\d{3})+$/.test(s)) s = s.replace(/,/g, '');
+    else s = s.replace(',', '.');
+  } else if (/^\-?\d{1,3}(\.\d{3})+$/.test(s)) {
+    // Vietnamese thousands format e.g. "1.422.996"
+    s = s.replace(/\./g, '');
+  }
+  const n = parseFloat(s);
   return isNaN(n) ? 0 : n;
 }
 
@@ -511,7 +528,7 @@ function getDashboardData(filters, sessionToken) {
     // Tự động lùi về 7 ngày gần nhất có dữ liệu trong Sheet nếu lần tải ban đầu (isInitialLoad/autoFallback) bị rỗng do chênh lệch ngày
     if (filteredRows.length === 0 && accountScopedRows.length > 0 && hasAvailableDates && (filters.isInitialLoad || filters.autoFallback)) {
       var fallbackFromTs = Math.max(minDateTs, maxDateTs - 6 * 86400000);
-      var fallbackFromStr = toDateString(new Date(fallbackFromTs));
+      var fallbackFromStr = Utilities.formatDate(new Date(fallbackFromTs), 'UTC', 'yyyy-MM-dd');
       filteredRows = accountScopedRows.filter(function (row) {
         if (targetCampNames.length && targetCampNames.indexOf(row.campaignName) === -1) return false;
         if (filters.search) {
@@ -557,10 +574,12 @@ function getDashboardData(filters, sessionToken) {
 
     const summary = buildSummary_(finalRows, campaigns);
 
+    const campStatusMap = getCampaignStatusMap_();
     return {
       accounts: allowedAccounts,
       rows: finalRows,
       campaigns: campaigns,
+      campaignStatusMap: campStatusMap,
       summary: summary,
       resolved: idx,
       missing: missing,
@@ -776,7 +795,8 @@ function aggregateByCampaign_(rows, statusMap) {
       costPer3sPlay: costPer3sPlay,
       costPerThruplay: costPerThruplay,
       learningPhaseStatus: status.learningPhaseStatus || '',
-      audienceType: status.audienceType || ''
+      audienceType: status.audienceType || '',
+      status: status.effectiveStatus || ''
     };
   });
 }
@@ -1751,7 +1771,7 @@ function getAdSetData(campaignName, filters, sessionToken) {
     // Tự động lùi về khoảng ngày có dữ liệu nếu lần tải ban đầu (isInitialLoad / autoFallback) bị rỗng
     if (rows.length === 0 && accountScopedRows.length > 0 && hasAvailableDates && (filters.isInitialLoad || filters.autoFallback)) {
       var fallbackFromTs = Math.max(minDateTs, maxDateTs - 6 * 86400000);
-      var fallbackFromStr = toDateString(new Date(fallbackFromTs));
+      var fallbackFromStr = Utilities.formatDate(new Date(fallbackFromTs), 'UTC', 'yyyy-MM-dd');
       rows = accountScopedRows.filter(function (r) {
         var t = r.reportingEndsTs;
         if (isNaN(t) || t < fallbackFromTs || t > (maxDateTs + 86399999)) return false;
@@ -1818,6 +1838,7 @@ function getAdSetData(campaignName, filters, sessionToken) {
     return {
       accounts: allowedAccounts,
       rows: rows, campaigns: adsets, campaignList: campaignList, adsetList: adsetList, summary: summary,
+      adsetStatusMap: statusMap,
       totalRows: accountScopedRows.length,
       availableMinDate: minDateStr,
       availableMaxDate: maxDateStr,
@@ -1885,6 +1906,25 @@ function getAdSetCampaigns(filters, sessionToken) {
 }
 
 // ── NEW: Learning Phase Status + Audience Type lookup (current snapshot only) ──
+function getCampaignStatusMap_() {
+  var map = {};
+  try {
+    var sheet = getSheet_().getParent().getSheetByName('campaign_status');
+    if (!sheet) return map;
+    var data = sheet.getDataRange().getValues();
+    if (data.length < 2) return map;
+    data.slice(1).forEach(function (r) {
+      var accId = String(r[0] || '').trim();
+      var campName = String(r[2] || '').trim();
+      var st = String(r[3] || '').trim();
+      if (!campName || !st) return;
+      if (accId) map[accId + '\u0000' + campName] = st;
+      if (!map[campName]) map[campName] = st;
+    });
+  } catch (e) {}
+  return map;
+}
+
 // ADSET_STATUS_SHEET_ is declared in AdSetPipeline.gs and shared as a global.
 function getAdSetStatusMap_() {
   var map = {};
@@ -1895,7 +1935,11 @@ function getAdSetStatusMap_() {
   data.slice(1).forEach(function (r) {
     var name = String(r[0] || '').trim();
     if (!name) return;
-    map[name] = { learningPhaseStatus: r[2] || '', audienceType: r[3] || '' };
+    map[name] = {
+      learningPhaseStatus: r[2] || '',
+      audienceType: r[3] || '',
+      effectiveStatus: String(r[5] || '').trim()
+    };
   });
   return map;
 }
@@ -2126,7 +2170,7 @@ function getAdData(filters, sessionToken) {
     // Tự động lùi về khoảng ngày có dữ liệu nếu lần tải ban đầu (isInitialLoad / autoFallback) bị rỗng
     if (rows.length === 0 && accountScopedRows.length > 0 && hasAvailableDates && (filters.isInitialLoad || filters.autoFallback)) {
       var fallbackFromTs = Math.max(minDateTs, maxDateTs - 6 * 86400000);
-      var fallbackFromStr = toDateString(new Date(fallbackFromTs));
+      var fallbackFromStr = Utilities.formatDate(new Date(fallbackFromTs), 'UTC', 'yyyy-MM-dd');
       rows = accountScopedRows.filter(function (r) {
         var t = r.reportingEndsTs;
         if (isNaN(t) || t < fallbackFromTs || t > (maxDateTs + 86399999)) return false;

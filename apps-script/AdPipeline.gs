@@ -120,7 +120,7 @@ function importAdData() {
 }
 
 function importAdDataWithBudget_(deadlineMs) {
-  importAdDataCore_(deadlineMs || (Date.now() + AD_IMPORT_TIME_BUDGET_MS_));
+  return importAdDataCore_(deadlineMs || (Date.now() + AD_IMPORT_TIME_BUDGET_MS_));
 }
 
 function importAdDataCore_(deadlineMs) {
@@ -136,7 +136,7 @@ function importAdDataCore_(deadlineMs) {
       Logger.log('importAdData: fetch failed (' + result.errorMessage + ') for ' + since + '..' + until +
         ' — leaving existing rows untouched. Fail streak: ' + streak + ' day(s). Retries automatically tomorrow.');
       if (streak >= LOOKBACK_DAYS) alertAdImportFailing_(streak, result.errorMessage);
-      return;
+      return { ok: false, partialOk: false, failedAccounts: result.failedAccounts || [], errorMessage: result.errorMessage || '' };
     }
 
     if (result.partialOk) {
@@ -175,6 +175,13 @@ function importAdDataCore_(deadlineMs) {
         '. Not fatal to importAdData() itself (today\'s insights import above already succeeded and is unaffected) ' +
         '— ad_creatives simply stays however it was until the next importAdCreatives() run reconciles it as usual.');
     }
+    return {
+      ok: !!result.ok,
+      partialOk: !!result.partialOk,
+      failedAccounts: result.failedAccounts || [],
+      rowsWritten: result.rows ? result.rows.length : 0,
+      errorMessage: result.errorMessage || ''
+    };
   } catch (e) {
     Logger.log('⚠️ importAdData: UNCAUGHT exception — ' + (e && e.message ? e.message : String(e)) +
       '. Existing rows are untouched (the write only happens after the try block above completes).');
@@ -185,6 +192,7 @@ function importAdDataCore_(deadlineMs) {
     } catch (mailErr) {
       Logger.log('(Could not send the crash email — Logger above still has it. Reason: ' + mailErr.message + ')');
     }
+    return { ok: false, partialOk: false, failedAccounts: [], errorMessage: e && e.message ? e.message : String(e) };
   }
 }
 
@@ -714,6 +722,7 @@ function removeAdRowsInRange_(sheet, sinceStr, untilStr, accountIdSet) {
     if (isNaN(ts)) return true;
     return !(ts >= s && ts <= u);
   });
+  if (vals.length === kept.length) return;
   sheet.getRange(2, 1, last - 1, lastCol).clearContent();
   if (kept.length) sheet.getRange(2, 1, kept.length, kept[0].length).setValues(kept);
 }

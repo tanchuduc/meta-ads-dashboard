@@ -9,6 +9,8 @@
     "pull": "npx @google/clasp pull",
     "status": "npx @google/clasp status",
     "deployments": "npx @google/clasp deployments",
-    "login": "npx @google/clasp login"
+    "login": "npx @google/clasp login",
+    "etl:daily": "node etl/sync.js --mode daily --tiers campaign,adset,ad",
+    "etl:backfill90": "node etl/sync.js --mode backfill --days 90 --tiers campaign,adset,ad"
   }
 }
